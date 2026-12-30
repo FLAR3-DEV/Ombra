@@ -277,7 +277,7 @@ $('#rand').onclick = () => { S.look = Object.fromEntries(WARDROBE.map(w => [w.k,
 
 /* ---- stato di Discord: solo fase, umore e cosa sta facendo, mai i messaggi ---- */
 async function presence() {
-  const on = S.dc && /^\d{17,20}$/.test(S.dcid), a = S.emo ? `${STAGES[stage()][1]}, umore: ${S.mood}` : 'Modalità senza emozioni', b = !awake ? 'La sta svegliando' : asleep ? 'Dorme' : busy ? 'Sta rispondendo' : 'In chat con ' + S.self.nome;
+  const on = S.dc && /^\d{17,20}$/.test(S.dcid), a = !awake ? `Sta svegliando ${S.self.nome}` : asleep ? `${S.self.nome} dorme` : `Sta parlando con ${S.self.nome}`, b = S.emo ? `${STAGES[stage()][1]}, umore: ${S.mood}` : 'Modalità senza emozioni';
   const r = await pc.discord(on ? { id: S.dcid, a, b } : null).catch(() => 'errore'); $('#dcmsg').textContent = !S.dc ? 'Mostra agli amici che stai usando SOUL. Mai cosa scrivi.' : !on ? 'Incolla il codice dell\'applicazione Discord (Application ID, solo numeri).' : { collegato: 'Collegato: si vede sul tuo profilo.', 'codice sbagliato': 'Discord non riconosce questo codice. Controllalo.' }[r] || `Stato: ${r}.`;
 }
 setInterval(presence, 5000); presence();

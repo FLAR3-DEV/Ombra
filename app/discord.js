@@ -1,4 +1,4 @@
-// Stato di Discord ("Sta giocando a SOUL"). Parla con l'app Discord aperta su questo PC, senza password.
+// Stato di Discord ("Sta ascoltando SOUL": Discord permette solo giocando, ascoltando, guardando o gareggiando). Parla con l'app Discord aperta su questo PC, senza password.
 // Invia solo le righe che riceve da app.js: mai messaggi, ricordi o altro.
 const net = require('net'), path = require('path');
 const IMG = 'https://raw.githubusercontent.com/FLAR3-DEV/ombra/main/discord.png', start = Date.now();
@@ -9,7 +9,7 @@ const send = (op, o) => { if (sock && !sock.destroyed) sock.write(frame(op, o));
 function drop() { const s = sock; sock = null; ready = false; sent = ''; buf = Buffer.alloc(0); s?.destroy(); }
 function push() {
   if (!ready || !want) return; const t = JSON.stringify(want); if (t === sent || Date.now() - last < 15000) return; sent = t; last = Date.now(); // Discord limita gli aggiornamenti
-  send(1, { cmd: 'SET_ACTIVITY', nonce: String(Date.now()), args: { pid: process.pid, activity: { details: want.a, state: want.b, timestamps: { start }, assets: { large_image: IMG, large_text: 'SOUL' }, instance: false } } });
+  send(1, { cmd: 'SET_ACTIVITY', nonce: String(Date.now()), args: { pid: process.pid, activity: { type: 2, details: want.a, state: want.b, timestamps: { start }, assets: { large_image: IMG, large_text: 'SOUL' }, instance: false } } });
 }
 function read(d) {
   buf = Buffer.concat([buf, d]);
