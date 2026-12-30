@@ -23,12 +23,12 @@ const mirror = p => p.map(([x, y]) => [-x, y]);
 export function creature(cv) {
   const g = cv.getContext('2d'), st = { mode: 'sleep', wake: 0, mood: 'serena', grow: 0, emo: true, look: Object.fromEntries(WARDROBE.map(w => [w.k, w.def])), mx: 0, my: 0 }; let W, H, last = 0, gr = 0, lid = 0, bl = 0, pulse = 0, lx = 0, ly = 0;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, SET = '.:-=+/\\|il1730258946o';
-  let wall = '255,241,234', wallName = 'bianco', CW = 8, CH = 13, Z = 1; const NA = 12, atlas = document.createElement('canvas'); let cells = [], turn = 0;
+  let wall = '255,241,234', wallName = 'bianco', CW = 8, CH = 13, Z = 1; const layer = document.createElement('canvas'), lg = layer.getContext('2d'); let lt = 0; const NA = 12, atlas = document.createElement('canvas'); let cells = [], turn = 0;
   const bake = () => { atlas.width = SET.length * CW; atlas.height = NA * CH; const a = atlas.getContext('2d'); a.font = `600 ${12 * Z}px Plex,monospace`; a.textBaseline = 'top'; for (let k = 0; k < NA; k++) { a.fillStyle = `rgba(${wall},${(k + 1) / NA * .62})`; for (let i = 0; i < SET.length; i++) a.fillText(SET[i], i * CW, k * CH); } };
-  const size = () => { W = cv.width = cv.clientWidth; H = cv.height = cv.clientHeight; cells = []; turn = 0; for (let y = 0; y < H; y += CH) for (let x = (W / 2) % CW; x < W; x += CW) cells.push([x, y, 1]); }; document.fonts?.ready.then(bake); bake(); size(); addEventListener('resize', size);
+  const size = () => { W = cv.width = cv.clientWidth; H = cv.height = cv.clientHeight; layer.width = W; layer.height = H; lt = 0; cells = []; turn = 0; for (let y = 0; y < H; y += CH) for (let x = (W / 2) % CW; x < W; x += CW) cells.push([x, y, 1]); }; document.fonts?.ready.then(bake); bake(); size(); addEventListener('resize', size);
   addEventListener('pointermove', e => { st.mx = e.clientX / innerWidth * 2 - 1; st.my = e.clientY / innerHeight * 2 - 1; });
   function frame(t) {
-    const live = st.mode === 'think' || st.mode === 'talk', every = !document.hasFocus() ? 1000 : calm ? 400 : live ? 85 : st.mode === 'rest' ? 500 : 140;
+    const live = st.mode === 'think' || st.mode === 'talk' || st.mode === 'read', every = !document.hasFocus() ? 1000 : calm ? 400 : live ? 85 : st.mode === 'rest' ? 500 : 140;
     setTimeout(() => requestAnimationFrame(frame), every - 8); if (document.hidden) return; last = t; const lk = st.look; if (lk.muro !== wallName) { wallName = lk.muro; const n = parseInt(COLORS[wallName].slice(1), 16); wall = `${n >> 16},${n >> 8 & 255},${n & 255}`; bake(); }
     const s = calm ? 0 : t / 1000; if (!W) return size();
     gr += (st.grow - gr) * .04; const U = Math.min(H, W * 1.5) * ({ piccola: .78, normale: 1, grande: 1.15 }[lk.taglia] || 1), cx = W / 2, by = H * .93, br = Math.sin(s * .8) * .006;
@@ -51,7 +51,8 @@ export function creature(cv) {
       const k = Math.floor(x / .034), th = rnd(k, 4); if (lk.fili !== 'nessuno' && th > (lk.fili === 'lunghi' ? .1 : .35) && Math.abs(x) < hr * 1.25) { const len = hy + .04 + th * lerp(.1, .3, gr) * (lk.fili === 'lunghi' ? 1.7 : 1), q = Math.abs(x - k * .034 - .017 - Math.sin(y * 16 + s + k) * .006) - .005; if (y > hy && y < len) d = Math.min(d, q); } // fili che pendono
       if (gr > .25) for (const e of [-1, 1]) { const ax = e * lerp(.1, .3, gr); d = smin(d, ell(x, y, ax, -.1, .035, lerp(.05, .24, gr)), .06); for (let f = -1; f < 3; f++) d = Math.min(d, ell(x, y, ax + e * f * .026, .02 + Math.sin(s * 1.3 + f) * .004, .009, .09)); }
       for (const p of cut) d = Math.min(d, poly(p, x - sway, y)); return hornSet.length ? Math.min(d, horn(x, y)) : d; };
-    g.clearRect(0, 0, W, H); const want = st.mode === 'think' ? 1 : st.mode === 'talk' ? .7 : 0; pulse += (want - pulse) * .12;
+    const want = st.mode === 'think' ? 1 : st.mode === 'talk' ? .5 : st.mode === 'read' ? .4 : 0;
+    const G = g; if (lt++ % (live ? 3 : 1) === 0) { const g = lg; g.clearRect(0, 0, W, H); pulse += (want - pulse) * .12;
     const tick = Math.floor(s * (3 + pulse * 7)), lit = .35 + st.wake * .65;
     const part = turn++ % 6, first = turn <= 1; let idx = 0; const put = (c, x, y, k) => g.drawImage(atlas, SET.indexOf(c) * CW, k * CH, CW, CH, x, y, CW, CH);
     for (const q of cells) {
@@ -67,14 +68,19 @@ export function creature(cv) {
       const X = v => cx + (sway + e * (v * L + hr * .5)) * U, Y = v => by + (hy - hh * .72 + v * L) * U, w = thick(k) * L * U, x1 = X(a), y1 = Y(b), x2 = X(c), y2 = Y(f), n = Math.hypot(x2 - x1, y2 - y1) || 1, ox = -(y2 - y1) / n * w, oy = (x2 - x1) / n * w, tip = k > 1 || lk.corna !== 'cervo' && k === hornSet.length - 1 ? .12 : .8;
       g.beginPath(); g.moveTo(x1 + ox, y1 + oy); g.lineTo(x2 + ox * tip, y2 + oy * tip); g.lineTo(x2 - ox * tip, y2 - oy * tip); g.lineTo(x1 - ox, y1 - oy); g.fill(); g.beginPath(); g.arc(x1, y1, w, 0, 7); g.fill(); }); }
     g.fillStyle = '#000'; for (const p of cut) { g.beginPath(); p.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](cx + (x + sway) * U, by + y * U)); g.fill(); }
+    }
+    G.clearRect(0, 0, W, H); G.drawImage(layer, 0, 0); // il muro si ridisegna meno spesso degli occhi
     // occhi
-    if (--bl < 0 && Math.random() < .014) bl = 2; const md = st.emo ? st.mood : 'neutra', target = st.mode === 'sleep' ? st.wake * .35 : st.mode === 'rest' ? 0 : bl > 0 ? .05 : 1; lid += (target - lid) * (bl > 0 ? .9 : .4);
+    if (--bl < 0 && Math.random() < .014) bl = 2; if (st.mode === 'think') bl = -1; const md = st.mode === 'think' || st.mode === 'read' ? 'neutra' : st.emo ? st.mood : 'neutra', target = st.mode === 'sleep' ? st.wake * .35 : st.mode === 'rest' ? 0 : bl > 0 ? .05 : 1; lid += (target - lid) * (bl > 0 ? .9 : .4);
     lx += (st.mx * .014 - lx) * .2; ly += (st.my * .012 - ly) * .2; const jit = md === 'inquieta' && !calm ? (Math.random() - .5) * .006 : 0;
     const R = lerp(.041, .032, gr) * ({ piccoli: .68, grandi: 1.25 }[lk.grandi] || 1), gap = lerp(.06, .052, gr), n = +lk.occhi, col = COLORS[lk.colore] || COLORS.bianco, bars = [];
     for (let k = 0; k < n; k++) { const row = Math.floor(k / 2), solo = n % 2 && k === n - 1, sd = solo ? 0 : k % 2 ? 1 : -1, r = R * (row ? .42 : 1) * (md === 'curiosa' && sd > 0 ? 1.18 : 1), ex = cx + (sd * gap * (row ? .62 : 1) + sway + lx + jit) * U, ey = by + (hy + .01 - (row ? .03 + row * .044 : 0) + (row ? 0 : n > 2 ? .025 : 0) + ly) * U;
       for (let y = -r * U; y < r * U; y += 5 * Z) for (let x = -r * U; x < r * U; x += 4 * Z) { const a = (x + 2 * Z) / (r * U), b = (y + 2.5 * Z) / (r * U); let i;
         const sq = lk.forma === 'fessure' ? Math.hypot(a, b * 2.6) : lk.forma === 'verticali' ? Math.hypot(a * 2.3, b) : lk.forma === 'quadri' ? Math.max(Math.abs(a), Math.abs(b)) * 1.15 : lk.forma === 'triangoli' ? (b > .75 || b < -.85 || Math.abs(a + sd * .15) > (b + .85) * .62 ? 2 : .5) : lk.forma === 'mezzelune' ? (Math.hypot(a, b) < 1 && Math.hypot(a, b + .62) > .92 ? .5 : 2) : lk.forma === 'croci' ? (Math.abs(Math.abs(a) - Math.abs(b)) < .3 && Math.max(Math.abs(a), Math.abs(b)) < .85 ? .5 : 2) : Math.hypot(a * lerp(1, 1.15, gr), b);
         i = sq < 1 && Math.abs(b) < lid * 1.05; if (md === 'divertita' && lid > .5) i = i && b < .15 + a * a * .2 && Math.hypot(a, (b - .75) * 1.0) > .72; if (md === 'malinconica') i = i && b > -.55 + sd * a * .55; if (md === 'concentrata') i = i && b > -.4 - sd * a * .5; if (md === 'inquieta') i = i && Math.hypot(a, b) < .72;
+        if (st.mode === 'think') { // pensa: gli occhi diventano due anelli che girano, con un punto che pulsa
+          const p = Math.hypot(a, b), w = Math.atan2(b, a), v = calm ? 0 : s * 5 * (sd < 0 ? 1 : -1), gap = Math.abs((((w - v) % 6.2832) + 9.4248) % 6.2832 - 3.1416); i = (p < 1.04 && p > .68 && gap > .75) || p < .2 + (calm ? 0 : Math.sin(s * 6) * .1); }
+        else if (st.mode === 'read') { const c = calm ? .5 : (s * .9) % 1; i = i && Math.abs(b) < .5 && Math.abs(a - (c * 2.4 - 1.2)) > .2; } // legge: socchiusi, con una riga che scorre
         if (lid < .12 && st.mode !== 'rest') i = Math.abs(b) < .09 && Math.abs(a) < .9; if (i) bars.push(ex + x, ey + y); } }
     const eyesEnd = bars.length, dot = (x, y) => bars.push(cx + (x + sway) * U, by + y * U), stepX = 4 * Z / U, stepY = 5 * Z / U, my0 = hy + hh * .74, mw = hr * .55;
     if (lk.bocca !== 'nessuna' && lid > .2) for (let x = -mw; x <= mw; x += stepX) { const q = x / mw, c = my0 - q * q * .022; if (lk.bocca === 'sorriso') dot(x + lx * .6, c); else if (lk.bocca === 'cucita') { dot(x + lx * .6, my0); if (Math.round((x + mw) / stepX) % 4 === 0) { dot(x + lx * .6, my0 - stepY); dot(x + lx * .6, my0 + stepY); } } else { const t = Math.abs(((x + mw) / (mw / 3.5)) % 1 - .5) * 2, hgt = .03 * (1 - q * q * .7); for (let y = -hgt; y <= hgt; y += stepY) if (Math.abs(y) > hgt * (1 - t) * .95 - .002) dot(x + lx * .6, c + y); } }

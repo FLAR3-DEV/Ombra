@@ -34,7 +34,8 @@ Chi può scrivere in questo progetto può cambiare il programma sul PC: proteggi
 | Guardaroba: voci e valori | `creature.js` | `WARDROBE` |
 | Colori | `creature.js` | `COLORS` |
 | Personalità e regole | `app.js` | `function who()` |
-| Istruzioni per codice e studio | `app.js` | `SKILL` |
+| Istruzioni per il codice | `app.js` | `CODEGUIDE` |
+| Quanto ragiona prima di rispondere | `app.js` | `level` |
 | Fasi della crescita | `app.js` | `STAGES` |
 | Umori | `app.js` | `MOODS` |
 | Quanto spesso scrive da sola | `app.js` | `function arm()` |
