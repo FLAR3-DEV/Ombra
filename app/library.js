@@ -15,13 +15,17 @@ export const PACKS = {
 let sub = '';
 export const CORE = coreText.trim().split('\n').flatMap(l => { if (l[0] === '#') { sub = l.slice(1).trim(); return []; } const i = l.indexOf('|'); return [{ id: 'core:' + l.slice(0, i), title: l.slice(0, i), subject: sub, text: l.slice(i + 1) }]; });
 
-const STOP = new Set('il lo la i gli le un uno una di a da in con su per tra fra e o ma se che chi cui non come cosa quando dove perche quale quali quanto quanti quanta quante e sono sei siamo era del dello della dei degli delle al allo alla ai agli alle dal dallo dalla dai nel nello nella nei negli nelle sul sullo sulla sui mi ti si ci vi ne me te lui lei noi voi loro mio tuo suo questo questa questi queste quello quella piu meno molto anche solo poi ho hai ha abbiamo hanno fa fai fare puoi puo posso dimmi spiega spiegami spiegare parla parlami funziona funzionano significa vuol dire essere avere the of and is what how fammi scrivi scrivimi crea esempio ciao grazie tutto tutti tutta tutte niente nulla cosi proprio bene male okay buongiorno buonasera notte ecco vorrei voglio qualcosa chiamo'.split(' '));
+const STOP = new Set('solo sola soli soltanto nato nata nati nate falso falsa vero vera detto dice dire scritto scrivere info informazione informazioni memoria memorie file dato dati il lo la i gli le un uno una di a da in con su per tra fra e o ma se che chi cui non come cosa quando dove perche quale quali quanto quanti quanta quante e sono sei siamo era del dello della dei degli delle al allo alla ai agli alle dal dallo dalla dai nel nello nella nei negli nelle sul sullo sulla sui mi ti si ci vi ne me te lui lei noi voi loro mio tuo suo questo questa questi queste quello quella piu meno molto anche solo poi ho hai ha abbiamo hanno fa fai fare puoi puo posso dimmi spiega spiegami spiegare parla parlami funziona funzionano significa vuol dire essere avere the of and is what how fammi scrivi scrivimi crea esempio ciao grazie tutto tutti tutta tutte niente nulla cosi proprio bene male okay buongiorno buonasera notte ecco vorrei voglio qualcosa chiamo'.split(' '));
 const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const terms = s => (norm(s).match(/[a-z0-9]+/g) || []).filter(w => (w.length > 2 && !/^\d{1,3}$/.test(w)) && !STOP.has(w)).map(w => w.length > 3 ? w.replace(/(h?[aeio]|h?i[aeio])$/, '') : w);
 
 let chunks = [], post = new Map(), avg = 1, sum = 0;
+const bare = t => t.split('/').pop().replace(/\.\w{1,5}$/, ''); // nome del file senza cartelle ed estensione
 function addDoc(d) {
-  const T = new Set(terms(d.title)); let buf = '';
+  if (d.subject === 'Materie' && !d.part) { // i file delle materie contano per capitoli
+    for (const p of d.text.split(/^## /m).slice(1)) { const i = p.indexOf('\n'); addDoc({ id: d.id + '#' + p.slice(0, i), title: p.slice(0, i).trim(), subject: 'Materie', part: true, text: p.slice(i + 1) }); } return;
+  }
+  const T = new Set(terms(bare(d.title))); let buf = '';
   const push = () => { const text = buf.trim(); buf = ''; if (text.length < 40) return; const tf = new Map(); let n = 0;
     for (const t of terms(text)) { tf.set(t, (tf.get(t) || 0) + 1); n++; } for (const t of T) tf.set(t, (tf.get(t) || 0) + 2);
     const i = chunks.push({ d, text, n, T }) - 1; for (const [t, f] of tf) { let p = post.get(t); if (!p) post.set(t, p = []); p.push(i, f); } sum += n; avg = sum / chunks.length; };
@@ -39,26 +43,41 @@ export async function rebuild() {
 export const putDoc = d => tx('readwrite', s => s.put(d));
 export const dropDocs = ids => tx('readwrite', s => { ids.forEach(i => s.delete(i)); });
 
-export function search(q, maxChars, strict) { // prova il messaggio intero, poi le singole frasi
+const score = (qt, ok) => { // BM25 sui soli brani ammessi
+  const N = chunks.length, sc = new Map(), hit = new Map(), idf = new Map();
+  for (const t of qt) { const p = post.get(t); if (!p) continue; const w = Math.log(1 + (N - p.length / 2 + .5) / (p.length / 2 + .5)); let used = false;
+    for (let j = 0; j < p.length; j += 2) { const i = p[j], f = p[j + 1], c = chunks[i]; if (!ok(c)) continue; used = true; sc.set(i, (sc.get(i) || 0) + w * f * 2.2 / (f + 1.2 * (.25 + .75 * c.n / avg)) * (c.T.has(t) ? 1.6 : 1)); if (!hit.has(i)) hit.set(i, []); hit.get(i).push(t); }
+    if (used) idf.set(t, w); }
+  return { idf, list: [...sc].sort((a, b) => b[1] - a[1]).map(([i, v]) => ({ c: chunks[i], v, hit: hit.get(i) })) };
+};
+const titled = (c, qt) => Math.max(0, ...(c.d.parts ||= bare(c.d.title).split(/[:(]/).map(x => new Set(terms(x))).filter(x => x.size)).map(p => [...p].filter(t => qt.includes(t)).length / p.size)); // quanta parte del titolo e' nella domanda
+export function search(q, maxChars, strict) { // biblioteca: prova il messaggio intero, poi le singole frasi
   const all = find(q, maxChars, strict); if (all.length || strict) return all;
   const out = []; for (const f of q.split(/[.?!;\n]+/).filter(x => x.trim().length > 8).reverse().slice(0, 4)) for (const r of find(f, maxChars)) if (out.length < 4 && !out.some(o => o.text === r.text) && out.reduce((a, o) => a + o.text.length, 0) + r.text.length <= maxChars) out.push(r);
   return out;
 }
-// mem: cerca solo nelle memorie della persona, con criteri piu' larghi
-export const mem = (q, maxChars) => find(q, maxChars, false, true);
-function find(q, maxChars, strict, only) { // strict: nelle chiacchiere cita solo se si parla proprio di quello
-  const qt = [...new Set(terms(q))].slice(0, 40); if (!qt.length) return [];
-  const N = chunks.length, sc = new Map(), cov = new Map(); let tot = 0;
-  for (const t of qt) { const p = post.get(t), df = p ? p.length / 2 : 0, idf = Math.log(1 + (N - df + .5) / (df + .5)); tot += idf; if (!p) continue;
-    for (let j = 0; j < p.length; j += 2) { const i = p[j], f = p[j + 1], c = chunks[i]; sc.set(i, (sc.get(i) || 0) + idf * f * 2.2 / (f + 1.2 * (.25 + .75 * c.n / avg)) * (c.T.has(t) ? 1.6 : 1)); cov.set(i, (cov.get(i) || 0) + idf); } }
-  const out = []; let used = 0, best = 0; const per = new Map();
-  for (const [i, s] of [...sc].filter(([i]) => (chunks[i].d.subject === 'Memorie') === !!only).sort((a, b) => b[1] - a[1]).slice(0, 40)) {
-    const c = chunks[i], titleHit = qt.some(t => c.T.has(t));
-    if (cov.get(i) / tot < (only ? .22 : titleHit ? strict ? .36 : .3 : strict ? 9 : .7)) continue;
-    if (!best) best = s; if (s < best * .45 || out.length >= 4) break;
-    if ((per.get(c.d.id) || 0) >= (only ? 4 : 2) || used + c.text.length > maxChars) continue;
+function find(q, maxChars, strict) { // cita una voce solo se la domanda parla proprio di quella
+  const qt = [...new Set(terms(q))].slice(0, 40); if (!qt.length) return []; const N = chunks.length, w = t => { const p = post.get(t); return Math.log(1 + (N - (p ? p.length / 2 : 0) + .5) / ((p ? p.length / 2 : 0) + .5)); }, tot = qt.reduce((a, t) => a + w(t), 0);
+  const { list } = score(qt, c => c.d.subject !== 'Memorie'), out = [], per = new Map(); let used = 0, best = 0;
+  for (const { c, v, hit } of list.slice(0, 60)) {
+    const cov = hit.reduce((a, t) => a + w(t), 0) / tot, tt = titled(c, qt); if (cov < (tt >= .5 ? strict ? .4 : .3 : tt > 0 ? .55 : strict ? 9 : .75)) continue;
+    if (!best) best = v; if (v < best * .5 || out.length >= 3) break; if ((per.get(c.d.id) || 0) >= 2 || used + c.text.length > maxChars) continue;
     per.set(c.d.id, (per.get(c.d.id) || 0) + 1); used += c.text.length; out.push({ title: c.d.title, url: c.d.url, text: c.text });
   }
+  return out;
+}
+// Memorie della persona: se la domanda nomina un file, quel file si legge sempre, intero se e' corto.
+export function mem(q, maxChars) {
+  const qt = [...new Set(terms(q))].slice(0, 60), out = [], names = new Set(); let used = 0; if (!qt.length) return out;
+  const mine = docs.filter(d => d.subject === 'Memorie').map(d => ({ d, t: new Set(terms(bare(d.title))) })).map(x => ({ ...x, n: [...x.t].filter(t => qt.includes(t)).length })).filter(x => x.n && x.n / x.t.size >= .4).sort((a, b) => b.n / b.t.size - a.n / a.t.size);
+  for (const { d } of mine.slice(0, 3)) { names.add(d.id); if (d.text.length <= Math.min(3500, maxChars * 1.5 - used)) { out.push({ title: d.title, text: d.text, named: true }); used += d.text.length; } }
+  const { idf, list } = score(qt, c => c.d.subject === 'Memorie'), sum = [...idf.values()].reduce((a, b) => a + b, 0); let best = 0; const per = new Map();
+  for (const { c, v, hit } of list.slice(0, 60)) {
+    if (out.some(o => o.title === c.d.title && o.text === c.d.text)) continue; const own = names.has(c.d.id), part = hit.reduce((a, t) => a + idf.get(t), 0); if (!own && (part < 4 || part / sum < .4)) continue;
+    if (!best) best = v; if (!own && v < best * .45) continue; if ((per.get(c.d.id) || 0) >= 4 || used + c.text.length > maxChars || out.length >= 6) continue;
+    per.set(c.d.id, (per.get(c.d.id) || 0) + 1); used += c.text.length; out.push({ title: c.d.title, text: c.text, named: own });
+  }
+  for (const { d } of mine.slice(0, 1)) if (!out.some(o => o.title === d.title)) out.push({ title: d.title, text: d.text.slice(0, maxChars), named: true });
   return out;
 }
 

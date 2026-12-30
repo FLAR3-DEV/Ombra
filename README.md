@@ -14,7 +14,7 @@ Doppio clic su `AVVIA OMBRA.bat`. La prima volta mette il programma nella cartel
 
 I file messi nella cartella `memorie` (testo, PDF, Word, PowerPoint, codice) vengono letti e usati per rispondere. La cartella resta sul PC: è esclusa da GitHub.
 
-- `lungo termine`: ci mette i file solo la persona.
+- `lungo termine`: i file della persona. La sottocartella `materie` viene riempita dal programma con i file di `app/materie`: se li modifichi o li cancelli, resta come vuoi tu.
 - `temporanee`: ci scrive anche SOUL, un file `.txt` per argomento. I suoi appunti non toccati da 30 giorni vanno nel Cestino.
 
 ## Aggiornamenti
