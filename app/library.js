@@ -70,15 +70,15 @@ async function article(title, subject) {
   await putDoc(d); if (live && !docs.some(x => x.id === d.id)) { docs.push(d); addDoc(d); } return true;
 }
 let live = false;
-export async function readAll(done, onStep) {
+export async function readAll(done, onStep, paused = () => false) {
   live = true; let ok = 0; const all = Object.entries(PACKS).flatMap(([s, v]) => v.split('|').map(t => [s, t])), todo = all.filter(x => !done.includes(x[1]));
-  for (const [s, t] of todo) { if (!navigator.onLine) break; try { await article(t, s); done.push(t); ok = 0; } catch { if (++ok > 4) break; } onStep(all.length - todo.length + todo.findIndex(x => x[1] === t) + 1, all.length, t); await new Promise(z => setTimeout(z, 150)); }
+  for (const [s, t] of todo) { if (!navigator.onLine) break; try { await article(t, s); done.push(t); ok = 0; } catch { if (++ok > 4) break; } onStep(all.length - todo.length + todo.findIndex(x => x[1] === t) + 1, all.length, t); await new Promise(z => setTimeout(z, 1200)); while (paused()) await new Promise(z => setTimeout(z, 1000)); }
 }
 export async function add(d) { live = true; await putDoc(d); if (!docs.some(x => x.id === d.id)) { docs.push(d); addDoc(d); } }
-export async function wiki(q, lang, n) { // cerca e legge voci
+export async function wiki(q, lang, n, max = 120000) { // cerca e legge voci
   const base = API.replace('//it.', `//${lang}.`), j = await (await fetch(base + '&generator=search&gsrlimit=' + n + '&gsrsearch=' + encodeURIComponent(q) + '&prop=info&inprop=url')).json(), out = [];
   for (const p of (j.query?.pages || []).sort((a, b) => a.index - b.index)) { const e = await (await fetch(base + '&prop=extracts&explaintext=1&redirects=1&titles=' + encodeURIComponent(p.title))).json(), t = e.query?.pages?.[0]?.extract; if (!t) continue;
-    await add({ id: `w${lang === 'it' ? '' : lang}:` + p.title, title: p.title, subject: 'Imparato', url: p.canonicalurl || p.fullurl, text: t.replace(/\{\\displaystyle[^\n]*\}/g, '').slice(0, 120000) }); out.push(p.title); }
+    await add({ id: `w${lang === 'it' ? '' : lang}:` + p.title, title: p.title, subject: 'Imparato', url: p.canonicalurl || p.fullurl, text: t.replace(/\{\\displaystyle[^\n]*\}/g, '').slice(0, max) }); out.push(p.title); }
   return out;
 }
 export function random() { const d = docs.filter(x => x.text.length > 400), p = d.length ? d : CORE, x = p[Math.floor(Math.random() * p.length)]; return { title: x.title, text: x.text.slice(0, 900) }; }

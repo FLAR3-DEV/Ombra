@@ -18,6 +18,7 @@ const own = e => e.senderFrame === win?.webContents.mainFrame;
 ipcMain.handle('again', e => { if (own(e)) { app.relaunch(); app.exit(0); } });
 ipcMain.handle('quit', e => own(e) && app.quit());
 ipcMain.handle('full', (e, on) => { if (!own(e)) return; if (typeof on === 'boolean') win.setFullScreen(on); return win.isFullScreen(); });
+ipcMain.handle('card', () => new Promise(ok => execFile('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader'], { timeout: 4000, windowsHide: true }, (er, out) => ok(er ? '' : out.trim().split('\n')[0]))));
 ipcMain.handle('vram', () => new Promise(ok => execFile('nvidia-smi', ['--query-gpu=memory.total', '--format=csv,noheader,nounits'], { timeout: 4000, windowsHide: true }, (er, out) => ok(er ? 0 : Math.max(0, ...out.split('\n').map(Number).filter(Boolean))))));
 const strip = h => h.replace(/<(script|style|noscript|svg|nav|footer|header|form)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<pre[^>]*>|<\/pre>/gi, '\n').replace(/<(p|div|li|h\d|br|tr|section|article)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&(nbsp|amp|lt|gt|quot|#39|#x27);/g, (m, k) => ({ nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"' }[k] || "'")).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
 ipcMain.handle('page', async (e, u) => {

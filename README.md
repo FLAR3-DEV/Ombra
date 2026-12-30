@@ -35,6 +35,8 @@ Chi può scrivere in questo progetto può cambiare il programma sul PC: proteggi
 | Voci di Wikipedia da leggere | `library.js` | `PACKS` |
 | Finestra, file, accesso a Internet | `main.js`, `preload.js` | |
 | Avvio e aggiornamenti | `boot.js` | |
+| Conti esatti, ricerca automatica, controllo del codice | `app.js` | `calc`, `prepare`, `check` |
+| Processi separati per modello e biblioteca | `mente.js`, `archivio.js`, `lib.js` | |
 
 Da non toccare: `vendor.js` (motore IA già compilato), `p4.woff2`, `p6.woff2` (caratteri).
 

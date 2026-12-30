@@ -6,10 +6,12 @@ export const COLORS = { bianco: '#fff1ea', rosso: '#ff5a4d', ambra: '#ffb84d', v
 export function creature(cv) {
   const g = cv.getContext('2d'), st = { mode: 'sleep', wake: 0, mood: 'serena', grow: 0, emo: true, eyes: 2, shape: 'tondi', color: 'bianco', size: 1, mx: 0, my: 0 }; let W, H, last = 0, gr = 0, lid = 0, bl = 0, pulse = 0, lx = 0, ly = 0;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, CW = 8, CH = 13, SET = '.:-=+/\\|il18o8';
-  const size = () => { W = cv.width = cv.clientWidth; H = cv.height = cv.clientHeight; }; size(); addEventListener('resize', size);
+  const NA = 12, atlas = document.createElement('canvas'); let cells = [], turn = 0;
+  const bake = () => { atlas.width = SET.length * CW; atlas.height = NA * CH; const a = atlas.getContext('2d'); a.font = '600 12px Plex,monospace'; a.textBaseline = 'top'; for (let k = 0; k < NA; k++) { a.fillStyle = `rgba(255,241,234,${(k + 1) / NA * .62})`; for (let i = 0; i < SET.length; i++) a.fillText(SET[i], i * CW, k * CH); } };
+  const size = () => { W = cv.width = cv.clientWidth; H = cv.height = cv.clientHeight; cells = []; turn = 0; for (let y = 0; y < H; y += CH) for (let x = (W / 2) % CW; x < W; x += CW) cells.push([x, y, 1]); }; bake(); document.fonts?.ready.then(bake); size(); addEventListener('resize', size);
   addEventListener('pointermove', e => { st.mx = e.clientX / innerWidth * 2 - 1; st.my = e.clientY / innerHeight * 2 - 1; });
   function frame(t) {
-    requestAnimationFrame(frame); if (document.hidden || t - last < (calm ? 400 : 70)) return; last = t; const s = calm ? 0 : t / 1000; if (!W) return size();
+    requestAnimationFrame(frame); const live = st.mode === 'think' || st.mode === 'talk'; if (document.hidden || t - last < (!document.hasFocus() ? 1000 : calm ? 400 : live ? 85 : st.mode === 'rest' ? 500 : 140)) return; last = t; const s = calm ? 0 : t / 1000; if (!W) return size();
     gr += (st.grow - gr) * .04; const U = Math.min(H, W * 1.5) * st.size, cx = W / 2, by = H * .93, br = Math.sin(s * .8) * .006;
     // da piccola: testa grande e corpo minuto; da grande: alta, spalle larghe, dita lunghe
     const hy = lerp(-.27, -.63, gr) + br, hr = lerp(.125, .115, gr), hh = lerp(.125, .165, gr), bw = lerp(.12, .25, gr), bh = lerp(.17, .46, gr), sway = Math.sin(s * .45) * .012 * (st.emo ? 1 : 0);
@@ -19,11 +21,14 @@ export function creature(cv) {
       return d; };
     g.clearRect(0, 0, W, H); g.font = '600 12px Plex,monospace'; g.textBaseline = 'top'; const want = st.mode === 'think' ? 1 : st.mode === 'talk' ? .7 : 0; pulse += (want - pulse) * .12;
     const tick = Math.floor(s * (3 + pulse * 7)), lit = .35 + st.wake * .65;
-    for (let y = 0; y < H; y += CH) for (let x = (W / 2) % CW; x < W; x += CW) {
-      const nx = (x + CW / 2 - cx) / U, ny = (y + CH / 2 - by) / U, d = body(nx, ny); if (d < 0) { if (d > -.012 && rnd(x + tick, y) > .8) { g.fillStyle = 'rgba(255,241,234,.28)'; g.fillText(SET[Math.floor(rnd(y, x + tick) * SET.length)], x, y); } continue; }
-      const wave = pulse * .3 * Math.max(0, Math.sin(d * 30 - s * 7)), side = Math.max(0, 1 - Math.pow(Math.abs(x + 4 - cx) / (W * .5), 3)), top = Math.min(1, y / (H * .1)); let v = (Math.exp(-d * 11) * .85 + wave * Math.exp(-d * 5)) * side * top * lit;
+    const fresh = turn++ % 5 === 0, put = (c, x, y, k) => g.drawImage(atlas, SET.indexOf(c) * CW, k * CH, CW, CH, x, y, CW, CH);
+    for (const q of cells) {
+      const [x, y] = q; if (fresh) q[2] = body((x + CW / 2 - cx) / U, (y + CH / 2 - by) / U); const d = q[2];
+      if (d < 0) { if (d > -.012 && rnd(x + tick, y) > .8) put(SET[Math.floor(rnd(y, x + tick) * SET.length)], x, y, 4); continue; }
+      const far = Math.exp(-d * 11); if (far < .04 && pulse < .05) continue;
+      const wave = pulse * .3 * Math.max(0, Math.sin(d * 30 - s * 7)), side = Math.max(0, 1 - Math.pow(Math.abs(x + 4 - cx) / (W * .5), 3)), top = Math.min(1, y / (H * .1)); let v = (far * .85 + wave * Math.exp(-d * 5)) * side * top * lit;
       v *= .55 + rnd(x * 3, y * 7 + Math.floor(tick / 3 + rnd(x, y) * 9)) * .7; if (v < .06) continue;
-      g.fillStyle = `rgba(255,241,234,${Math.min(.62, v * .75)})`; g.fillText(v > .42 ? (rnd(x, y + tick) > .93 ? '8' : 'l') : SET[Math.min(SET.length - 1, Math.floor(v * 22 + rnd(x, y) * 4))], x, y);
+      put(v > .42 ? (rnd(x, y + tick) > .93 ? '8' : 'l') : SET[Math.min(SET.length - 1, Math.floor(v * 22 + rnd(x, y) * 4))], x, y, Math.min(NA - 1, Math.floor(Math.min(1, v * 1.21) * NA)));
     }
     // occhi
     if (--bl < 0 && Math.random() < .014) bl = 2; const md = st.emo ? st.mood : 'neutra', target = st.mode === 'sleep' ? st.wake * .35 : st.mode === 'rest' ? 0 : bl > 0 ? .05 : 1; lid += (target - lid) * (bl > 0 ? .9 : .4);
@@ -34,7 +39,7 @@ export function creature(cv) {
         const sq = st.shape === 'fessure' ? Math.hypot(a, b * 2.6) : st.shape === 'verticali' ? Math.hypot(a * 2.3, b) : st.shape === 'quadri' ? Math.max(Math.abs(a), Math.abs(b)) * 1.15 : Math.hypot(a * lerp(1, 1.15, gr), b);
         i = sq < 1 && Math.abs(b) < lid * 1.05; if (md === 'divertita' && lid > .5) i = i && b < .15 + a * a * .2 && Math.hypot(a, (b - .75) * 1.0) > .72; if (md === 'malinconica') i = i && b > -.55 + sd * a * .55; if (md === 'concentrata') i = i && b > -.4 - sd * a * .5; if (md === 'inquieta') i = i && Math.hypot(a, b) < .72;
         if (lid < .12 && st.mode !== 'rest') i = Math.abs(b) < .09 && Math.abs(a) < .9; if (i) bars.push(ex + x, ey + y); } }
-    for (const [dx, c] of [[-2, 'rgba(255,60,50,.55)'], [2, 'rgba(60,190,255,.55)'], [0, col]]) { g.fillStyle = c; g.shadowColor = col; g.shadowBlur = dx ? 0 : 14; for (let i = 0; i < bars.length; i += 2) g.fillRect(bars[i] + dx, bars[i + 1], 3, 4.2); } g.shadowBlur = 0;
+    for (const [dx, c] of [[-2, 'rgba(255,60,50,.55)'], [2, 'rgba(60,190,255,.55)'], [0, col]]) { g.fillStyle = c; for (let i = 0; i < bars.length; i += 2) g.fillRect(bars[i] + dx, bars[i + 1], 3, 4.2); } if (bars.length) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let i = 0; i < bars.length; i += 2) { a = Math.min(a, bars[i]); b = Math.max(b, bars[i]); c = Math.min(c, bars[i + 1]); d = Math.max(d, bars[i + 1]); } const mx = (a + b) / 2, my = (c + d) / 2, rr = (b - a) * .85, gl = g.createRadialGradient(mx, my, 0, mx, my, rr); gl.addColorStop(0, col + '26'); gl.addColorStop(1, col + '00'); g.fillStyle = gl; g.fillRect(mx - rr, my - rr, rr * 2, rr * 2); }
   }
   requestAnimationFrame(frame); return st;
 }
