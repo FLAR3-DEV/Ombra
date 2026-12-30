@@ -15,6 +15,7 @@ if (!S.look) { const o = S.self; S.look = { ...LOOK, ...(o.colore && { colore: o
 const dress = o => Object.fromEntries(WARDROBE.map(w => [w.k, w.v.includes(o?.[w.k]) ? o[w.k] : w.def])); S.look = dress(S.look);
 const mind = o => ({ nome: o.nome || SELF.nome, regole: [...(o.regole || [])], parla: o.parla || 'normale' }); S.self = mind(S.self); for (const u of S.undo) u.prev = mind(u.prev); const EMPTY = /impostazion|modifica richiesta|chiede di (modific|riscriv|cambi)/i; S.self.regole = [...new Set(S.self.regole)].filter(r => !EMPTY.test(r)); // via le regole senza senso
 if (S.self.nome === 'Ombra') S.self.nome = 'SOUL'; for (const u of S.undo) if (u.prev.nome === 'Ombra') u.prev.nome = 'SOUL'; // prima si chiamava così
+if (!S.dcid) { S.dcid = '1587952252474368062'; S.dc = true; } // applicazione SOUL su Discord: e' un codice pubblico
 function save() { for (;;) { try { localStorage.setItem(KEY, JSON.stringify(S)); return; } catch { if (S.msgs.length < 8) return; S.msgs.splice(0, 6); } } }
 
 /* ---- crescita ---- */
