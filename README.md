@@ -4,7 +4,13 @@ Una IA locale con l'aspetto di una creatura d'ombra. Gira sulla scheda grafica d
 
 La cartella `app` contiene tutto il codice modificabile; sul PC sta in `Ombra\resources\app`. Non serve compilare.
 
+## Avvio
+
+Doppio clic su `AVVIA OMBRA.bat`. La prima volta mette il programma nella cartella `programma`, che non va su GitHub. Usa direttamente i file di `app`: modifichi, riavvii e vedi il risultato.
+
 ## Aggiornamenti
+
+Avviata da qui, Ombra si aggiorna con git prima di aprirsi. Se invece è installata altrove:
 
 Quando si apre, Ombra confronta i suoi file con quelli di questo progetto e scarica solo quelli cambiati. Se la versione nuova non parte, rimette quella di prima. `boot.js` e `package.json` non si aggiornano da soli.
 
