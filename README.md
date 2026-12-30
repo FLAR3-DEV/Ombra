@@ -14,6 +14,9 @@ Doppio clic su `AVVIA OMBRA.bat`. La prima volta mette il programma nella cartel
 
 I file messi nella cartella `memorie` (testo, PDF, Word, PowerPoint, codice) vengono letti e usati per rispondere. La cartella resta sul PC: è esclusa da GitHub.
 
+- `lungo termine`: ci mette i file solo la persona.
+- `temporanee`: ci scrive anche SOUL, un file `.txt` per argomento. I suoi appunti non toccati da 30 giorni vanno nel Cestino.
+
 ## Aggiornamenti
 
 Avviata da qui, Ombra si aggiorna con git prima di aprirsi. Se invece è installata altrove:

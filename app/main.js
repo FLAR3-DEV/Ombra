@@ -30,12 +30,25 @@ ipcMain.handle('stats', e => { if (!own(e)) return; watch(); const m = app.getAp
 // Cartella memorie: i file che la persona vuole farle sapere. Resta sul PC, non va su GitHub.
 const fsp = require('fs/promises'), fs = require('fs'), ROOT = path.dirname(fs.realpathSync(__dirname));
 const MEM = process.env.OMBRA_MEM || path.join(fs.existsSync(path.join(ROOT, '.git')) ? ROOT : path.dirname(process.execPath), 'memorie');
-const HELP = 'Metti qui i file che SOUL deve conoscere: testo, PDF, Word, PowerPoint, codice.\r\nPuoi usare sottocartelle. Li legge da sola entro mezzo minuto.\r\nQuesti file restano sul tuo PC.\r\n';
-const memReady = fsp.mkdir(MEM, { recursive: true }).then(() => fsp.writeFile(path.join(MEM, 'LEGGIMI.txt'), HELP, { flag: 'wx' })).catch(() => {});
+const LONG = path.join(MEM, 'lungo termine'), TEMP = path.join(MEM, 'temporanee');
+const HELP = 'lungo termine: i file che SOUL deve sapere sempre. Li metti tu, lei li legge e non li tocca.\r\ntemporanee: appunti. Ci scrive anche SOUL, ma puoi aggiungere, correggere o cancellare. Gli appunti suoi non toccati da 30 giorni finiscono nel Cestino.\r\n\r\nTipi di file: testo, PDF, Word, PowerPoint, codice. Puoi usare sottocartelle. Li legge da sola entro mezzo minuto.\r\nQuesti file restano sul tuo PC.\r\n';
+const memReady = Promise.all([fsp.mkdir(LONG, { recursive: true }), fsp.mkdir(TEMP, { recursive: true })]).then(() => fsp.writeFile(path.join(MEM, 'LEGGIMI.txt'), HELP)).then(tidy).catch(e => console.warn(e.message));
 const TYPES = /\.(txt|md|csv|tsv|json|xml|yaml|yml|ini|log|html?|pdf|docx|pptx|odt|odp|cpp|c|h|hpp|cs|py|js|ts|lua|java|rs|usf|ush|sql|srt|tex)$/i;
 ipcMain.handle('memList', async e => { if (!own(e)) return []; await memReady; const out = [];
   const walk = async (d, n) => { for (const x of await fsp.readdir(d, { withFileTypes: true }).catch(() => [])) { if (out.length >= 800 || x.name.startsWith('.') || x.name.startsWith('~$')) continue; const p = path.join(d, x.name); if (x.isDirectory() && n < 5) await walk(p, n + 1); else if (x.isFile() && !(d === MEM && x.name === 'LEGGIMI.txt')) { const s = await fsp.stat(p).catch(() => null); if (s) out.push({ rel: path.relative(MEM, p).split(path.sep).join('/'), sig: `${s.size}-${Math.round(s.mtimeMs)}`, size: s.size, ok: TYPES.test(x.name) }); } } }; await walk(MEM, 0); return out; });
 ipcMain.handle('memRead', async (e, rel) => { if (!own(e)) return; const base = await fsp.realpath(MEM), p = await fsp.realpath(path.join(base, String(rel))); if (!p.startsWith(base + path.sep)) throw new Error('fuori dalla cartella'); if ((await fsp.stat(p)).size > 6e7) throw new Error('troppo grande, massimo 60 MB'); return new Uint8Array(await fsp.readFile(p)); });
+// Appunti di SOUL: puo' scrivere solo dentro "temporanee", solo file .txt.
+const SIGN = 'Appunto di SOUL';
+async function tidy() { for (const n of await fsp.readdir(TEMP)) { const p = path.join(TEMP, n); if (!n.endsWith('.txt')) continue; const s = await fsp.lstat(p); if (s.isFile() && s.size < 40000 && Date.now() - s.mtimeMs > 30 * 864e5 && (await fsp.readFile(p, 'utf8')).startsWith(SIGN)) await shell.trashItem(p).catch(() => {}); } }
+const inTemp = async rel => { const base = await fsp.realpath(TEMP), p = await fsp.realpath(path.join(MEM, String(rel))); if (path.dirname(p) !== base) throw new Error('fuori dagli appunti'); return p; };
+ipcMain.handle('memWrite', async (e, title, text) => {
+  if (!own(e)) return; await memReady; let n = String(title).normalize('NFC').replace(/[<>:"\/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+/, '').slice(0, 60).replace(/[. ]+$/, ''); if (!n || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n)) n = 'appunti';
+  const line = String(text).replace(/\s+/g, ' ').trim().slice(0, 600); if (line.length < 4) return; const all = await fsp.readdir(TEMP), file = all.find(x => x.toLowerCase() === (n + '.txt').toLowerCase()) || n + '.txt', p = path.join(TEMP, file); if (!all.includes(file) && all.length >= 300) throw new Error('troppi appunti');
+  const st = await fsp.lstat(p).catch(() => null); if (st && !st.isFile()) throw new Error('non è un file'); let old = st ? await fsp.readFile(p, 'utf8') : ''; if (old.toLowerCase().includes(line.toLowerCase())) return { rel: 'temporanee/' + file, same: true }; if (old.length > 12000) throw new Error('appunto pieno');
+  if (!old) old = SIGN + ': ' + n + '\r\n'; await fsp.writeFile(p, `${old.replace(/\s*$/, '')}\r\n- ${line} (${new Date().toLocaleDateString('it-IT')})\r\n`); return { rel: 'temporanee/' + file };
+});
+ipcMain.handle('memTrash', async (e, rel) => { if (own(e)) await shell.trashItem(await inTemp(rel)); });
+ipcMain.handle('memKeep', async (e, rel) => { if (!own(e)) return; const p = await inTemp(rel), x = path.parse(p); let to = path.join(LONG, x.base); for (let i = 2; fs.existsSync(to); i++) to = path.join(LONG, `${x.name} ${i}${x.ext}`); await fsp.rename(p, to); });
 ipcMain.handle('memOpen', async e => { if (own(e)) { await memReady; return shell.openPath(MEM); } });
 const discord = require('./discord.js');
 ipcMain.handle('discord', (e, o) => own(e) ? discord.update(o) : undefined); app.on('will-quit', () => discord.stop());
