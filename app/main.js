@@ -27,6 +27,8 @@ function watch() {
 }
 app.on('will-quit', () => smi?.kill()); process.on('exit', () => smi?.kill());
 ipcMain.handle('stats', e => { if (!own(e)) return; watch(); const m = app.getAppMetrics(); return { cpu: m.reduce((a, x) => a + x.cpu.percentCPUUsage, 0) / os.cpus().length, ram: m.reduce((a, x) => a + (x.memory.privateBytes || x.memory.workingSetSize), 0) / 1048576, gpu }; });
+const discord = require('./discord.js');
+ipcMain.handle('discord', (e, o) => own(e) ? discord.update(o) : undefined); app.on('will-quit', () => discord.stop());
 ipcMain.handle('card', () => new Promise(ok => execFile('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader'], { timeout: 4000, windowsHide: true }, (er, out) => ok(er ? '' : out.trim().split('\n')[0]))));
 ipcMain.handle('vram', () => new Promise(ok => execFile('nvidia-smi', ['--query-gpu=memory.total', '--format=csv,noheader,nounits'], { timeout: 4000, windowsHide: true }, (er, out) => ok(er ? 0 : Math.max(0, ...out.split('\n').map(Number).filter(Boolean))))));
 const strip = h => h.replace(/<(script|style|noscript|svg|nav|footer|header|form)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<pre[^>]*>|<\/pre>/gi, '\n').replace(/<(p|div|li|h\d|br|tr|section|article)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&(nbsp|amp|lt|gt|quot|#39|#x27);/g, (m, k) => ({ nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"' }[k] || "'")).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();

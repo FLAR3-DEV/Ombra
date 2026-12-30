@@ -37,6 +37,7 @@ Chi può scrivere in questo progetto può cambiare il programma sul PC: proteggi
 | Conoscenze di base | `core.js` | una riga per scheda: `Titolo\|Testo` |
 | Voci di Wikipedia da leggere | `library.js` | `PACKS` |
 | Finestra, file, accesso a Internet | `main.js`, `preload.js` | |
+| Stato di Discord | `discord.js` (icona: `discord.png`) | `presence()` in `app.js` |
 | Avvio e aggiornamenti | `boot.js` | |
 | Conti esatti, ricerca automatica, controllo del codice | `app.js` | `calc`, `prepare`, `check` |
 | Processi separati per modello e biblioteca | `mente.js`, `archivio.js`, `lib.js` | |

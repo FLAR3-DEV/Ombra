@@ -9,7 +9,7 @@ const MOODS = ['serena', 'curiosa', 'divertita', 'malinconica', 'inquieta', 'con
 const SELF = { nome: 'SOUL', regole: [], parla: 'normale' };
 const LOOK = Object.fromEntries(WARDROBE.map(w => [w.k, w.def]));
 const FRESH = () => ({ msgs: [], facts: [], thoughts: [], mood: 'curiosa', me: '', xp: 0, born: 0, last: 0, story: '', since: 0, self: { ...SELF, regole: [] }, undo: [] });
-let S = { power: 'media', look: null, fits: [null, null, null], mind: null, emo: true, net: true, story: '', read: [], ...FRESH() };
+let S = { dc: false, dcid: '', power: 'media', look: null, fits: [null, null, null], mind: null, emo: true, net: true, story: '', read: [], ...FRESH() };
 try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
 if (!S.look) { const o = S.self; S.look = { ...LOOK, ...(o.colore && { colore: o.colore }), ...(o.forma && { forma: o.forma }), ...(o.occhi && { occhi: String(o.occhi) }), ...(o.corna && { corna: o.corna }), ...(o.taglia && { taglia: o.taglia }) }; } // l'aspetto ora si sceglie a mano
 const dress = o => Object.fromEntries(WARDROBE.map(w => [w.k, w.v.includes(o?.[w.k]) ? o[w.k] : w.def])); S.look = dress(S.look);
@@ -275,6 +275,14 @@ function wardrobe() {
 $('#dressbtn').onclick = () => { $('#set').close(); document.body.classList.add('dress'); wardrobe(); $('#look').showModal(); }; $('#look').onclose = () => document.body.classList.remove('dress');
 $('#rand').onclick = () => { S.look = Object.fromEntries(WARDROBE.map(w => [w.k, w.v[Math.floor(Math.random() * w.v.length)]])); save(); look(); wardrobe(); }; $('#plain').onclick = () => { S.look = { ...LOOK }; save(); look(); wardrobe(); };
 
+/* ---- stato di Discord: solo fase, umore e cosa sta facendo, mai i messaggi ---- */
+async function presence() {
+  const on = S.dc && /^\d{17,20}$/.test(S.dcid), a = S.emo ? `${STAGES[stage()][1]}, umore: ${S.mood}` : 'Modalità senza emozioni', b = !awake ? 'La sta svegliando' : asleep ? 'Dorme' : busy ? 'Sta rispondendo' : 'In chat con ' + S.self.nome;
+  const r = await pc.discord(on ? { id: S.dcid, a, b } : null).catch(() => 'errore'); $('#dcmsg').textContent = !S.dc ? 'Mostra agli amici che stai usando SOUL. Mai cosa scrivi.' : !on ? 'Incolla il codice dell\'applicazione Discord (Application ID, solo numeri).' : { collegato: 'Collegato: si vede sul tuo profilo.', 'codice sbagliato': 'Discord non riconosce questo codice. Controllalo.' }[r] || `Stato: ${r}.`;
+}
+setInterval(presence, 5000); presence();
+$('#dc').onchange = e => { S.dc = e.target.checked; save(); $('#dcid').hidden = !S.dc; presence(); }; $('#dcid').oninput = e => { S.dcid = e.target.value.trim(); save(); presence(); };
+
 /* ---- consumi, in alto a destra ---- */
 const fpsNow = () => new Promise(ok => { let n = 0, t0 = 0; const f = t => { t0 ||= t; if (t - t0 >= 400) return ok(Math.round(n / ((t - t0) / 1000))); n++; requestAnimationFrame(f); }; requestAnimationFrame(f); }); // misura a campione, cosi' il contatore non pesa
 const gb = x => x.toFixed(1).replace('.', ',');
@@ -306,7 +314,7 @@ function names() { $('#in').placeholder = `Parla con ${S.self.nome}`; }
 function ui() { $('#send').textContent = busy ? 'Ferma' : 'Invia'; }
 function panel(force) {
   if (!$('#set').open && !force) return; const list = (a, del) => a.length ? el('ul', {}, ...a.map((x, i) => el('li', {}, el('span', { textContent: x }), btn('Dimentica', () => { del(i); save(); panel(); })))) : el('p', { textContent: 'Ancora niente.' });
-  $('#emo').checked = S.emo; $('#net').checked = S.net; $('#power').value = S.power; $('#emotxt').textContent = S.emo ? 'Ha un umore, pensa, cresce e scrive anche da sola.' : 'Risponde e fa quello che chiedi. Nient\'altro.'; $('#mind').value = S.mind;
+  $('#emo').checked = S.emo; $('#net').checked = S.net; $('#dc').checked = S.dc; $('#dcid').hidden = !S.dc; if (document.activeElement !== $('#dcid')) $('#dcid').value = S.dcid; $('#power').value = S.power; $('#emotxt').textContent = S.emo ? 'Ha un umore, pensa, cresce e scrive anche da sola.' : 'Risponde e fa quello che chiedi. Nient\'altro.'; $('#mind').value = S.mind;
   const th = [...S.thoughts].reverse(), learned = lib.docs.filter(d => d.subject === 'Imparato'), next = STAGES[stage() + 1], open = [...document.querySelectorAll('#inside details')].map(d => d.open);
   $('#inside').replaceChildren(el('p', { textContent: `${STAGES[stage()][1]}${next ? `, ${Math.floor(S.xp)} esperienze su ${next[0]}` : ''}. Umore: ${S.emo ? S.mood : 'spento'}. Nata ${S.born ? ago(Date.now() - S.born) + ' fa' : 'adesso'}.` }), ...(S.me ? [el('blockquote', { textContent: S.me })] : []), ...[
     ['Cosa ricorda di te', list(S.facts, i => S.facts.splice(i, 1))], ['Cosa ha pensato', list(th.map(x => x.x), i => { S.thoughts = S.thoughts.filter(y => y !== th[i]); })],
