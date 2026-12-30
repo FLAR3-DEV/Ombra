@@ -1,16 +1,19 @@
 import { MLCEngine, WebWorkerMLCEngine, prebuiltAppConfig, hasModelInCache, marked, DOMPurify } from './vendor.js';
 import * as lib from './lib.js';
-import { creature, COLORS } from './creature.js';
+import { creature, COLORS, WARDROBE } from './creature.js';
 const $ = s => document.querySelector(s), pc = window.pc;
 const el = (t, p = {}, ...k) => { const n = Object.assign(document.createElement(t), p); n.append(...k.filter(x => x != null)); return n; };
 const btn = (t, f, c = 'link') => el('button', { type: 'button', textContent: t, className: c, onclick: f });
 const KEY = 'ombra.v1', CTX = 8192, MIND = { '9B': [5.2, 'grande'], '4B': [2.4, 'media'], '2B': [1.2, 'piccola'] }, ORDER = ['9B', '4B', '2B'];
 const MOODS = ['serena', 'curiosa', 'divertita', 'malinconica', 'inquieta', 'concentrata'];
-const SELF = { nome: 'SOUL', corna: 'cervo', regole: [], colore: 'bianco', forma: 'tondi', occhi: 2, taglia: 'normale', parla: 'normale' };
+const SELF = { nome: 'SOUL', regole: [], parla: 'normale' };
+const LOOK = Object.fromEntries(WARDROBE.map(w => [w.k, w.def]));
 const FRESH = () => ({ msgs: [], facts: [], thoughts: [], mood: 'curiosa', me: '', xp: 0, born: 0, last: 0, story: '', since: 0, self: { ...SELF, regole: [] }, undo: [] });
-let S = { mind: null, emo: true, net: true, story: '', read: [], ...FRESH() };
+let S = { power: 'media', look: null, fits: [null, null, null], mind: null, emo: true, net: true, story: '', read: [], ...FRESH() };
 try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
-S.self = { ...SELF, ...S.self }; const EMPTY = /impostazion|modifica richiesta|chiede di (modific|riscriv|cambi)/i; S.self.regole = [...new Set(S.self.regole)].filter(r => !EMPTY.test(r)); // via le regole senza senso
+if (!S.look) { const o = S.self; S.look = { ...LOOK, ...(o.colore && { colore: o.colore }), ...(o.forma && { forma: o.forma }), ...(o.occhi && { occhi: String(o.occhi) }), ...(o.corna && { corna: o.corna }), ...(o.taglia && { taglia: o.taglia }) }; } // l'aspetto ora si sceglie a mano
+const dress = o => Object.fromEntries(WARDROBE.map(w => [w.k, w.v.includes(o?.[w.k]) ? o[w.k] : w.def])); S.look = dress(S.look);
+const mind = o => ({ nome: o.nome || SELF.nome, regole: [...(o.regole || [])], parla: o.parla || 'normale' }); S.self = mind(S.self); for (const u of S.undo) u.prev = mind(u.prev); const EMPTY = /impostazion|modifica richiesta|chiede di (modific|riscriv|cambi)/i; S.self.regole = [...new Set(S.self.regole)].filter(r => !EMPTY.test(r)); // via le regole senza senso
 if (S.self.nome === 'Ombra') S.self.nome = 'SOUL'; for (const u of S.undo) if (u.prev.nome === 'Ombra') u.prev.nome = 'SOUL'; // prima si chiamava così
 function save() { for (;;) { try { localStorage.setItem(KEY, JSON.stringify(S)); return; } catch { if (S.msgs.length < 8) return; S.msgs.splice(0, 6); } } }
 
@@ -25,7 +28,7 @@ const STAGES = [
 const stage = () => STAGES.findLastIndex(s => S.xp >= s[0]);
 function grow(n) { if (!S.emo) return; const a = stage(); S.xp += n; if (stage() > a) note(`È cresciuta: ${STAGES[stage()][1].toLowerCase()}.`); look(); }
 const st = creature($('#body'));
-function look() { const i = stage(), a = STAGES[i][0], b = STAGES[i + 1]?.[0] ?? a + 1; Object.assign(st, { grow: Math.min(1, (i + Math.min(1, (S.xp - a) / (b - a))) / 4), emo: S.emo, mood: S.mood, eyes: S.self.occhi, shape: S.self.forma, color: S.self.colore, horns: S.self.corna || 'nessuna', size: { piccola: .78, normale: 1, grande: 1.18 }[S.self.taglia] || 1 }); }
+function look() { const i = stage(), a = STAGES[i][0], b = STAGES[i + 1]?.[0] ?? a + 1; Object.assign(st, { grow: Math.min(1, (i + Math.min(1, (S.xp - a) / (b - a))) / 4), emo: S.emo, mood: S.mood, look: S.look }); }
 
 /* ---- motore ---- */
 let engine = null, awake = false, waking = false, busy = false, stop = false, f16 = false, gpu = null, vram = 0, job = null, idleT = 0, museT = 0, alone = 0, files = [], reflected = 0;
@@ -60,6 +63,15 @@ async function wake() {
   waking = false; awake = true; if (!S.born) S.born = Date.now(); save(); st.wake = 1; mode('idle'); look(); $('#gate').hidden = true; $('#game').hidden = false; render(); $('#in').focus();
   await ready; if (!S.msgs.length && S.emo) await musing('first'); arm(); study();
 }
+// Se non la usi per un po' libera la memoria video; quando torni si riprende il modello dal disco.
+let asleep = false, waker = null, restT = 0;
+async function release() { if (!awake || busy || asleep || here()) return; await hush(); if (busy || here()) return; asleep = true; try { await engine.unload(); } catch (e) { console.warn(e); } mode('rest'); }
+function ensure() {
+  if (!asleep) return Promise.resolve(); if (waker) return waker; work('si risveglia'); engine.setInitProgressCallback(p => { work(`si risveglia, ${Math.round((p.progress || 0) * 100)}%`); });
+  return waker = (async () => { try { await engine.reload(id(S.mind)); asleep = false; mode('idle'); } finally { waker = null; work(''); } })();
+}
+window.addEventListener('blur', () => { clearTimeout(restT); restT = setTimeout(release, window.__rest || 600000); });
+window.addEventListener('focus', () => { clearTimeout(restT); if (asleep) ensure().then(arm).catch(e => console.error(e)); });
 async function gate(err) {
   st.mode = 'sleep'; st.wake = 0; $('#gate').hidden = false; $('#game').hidden = true; $('#gerr').textContent = err || '';
   if (!S.mind) { $('#ginfo').textContent = 'Non riesco a usare la scheda grafica. Aggiorna i driver video e riavvia.'; return; }
@@ -73,7 +85,7 @@ const mode = m => { st.mode = m; };
 /* ---- chi è ---- */
 const ago = ms => { const m = ms / 6e4; return m < 2 ? 'un attimo' : m < 60 ? `${Math.round(m)} minuti` : m < 1440 ? `circa ${Math.round(m / 60)} ore` : `${Math.round(m / 1440)} giorni`; };
 const SKILL = `COSA PUOI CAMBIARE DI TE
-Se te lo chiedono puoi modificarti da sola: nome, corna, colore, forma e numero degli occhi, taglia, quanto scrivi da sola e regole di carattere. Non puoi toccare il tuo codice né i file del computer. Parli di te al femminile.
+Se te lo chiedono puoi modificarti da sola: nome, regole di carattere e quanto scrivi da sola. Il tuo aspetto non lo cambi tu: lo sceglie la persona in Impostazioni, Personalizzazione. Non puoi toccare il tuo codice né i file del computer. Parli di te al femminile.
 
 LAVORO
 - Nella lingua di chi scrive. Rispondi subito a ciò che è chiesto. Per codice, studio e problemi sii completa e rigorosa: controlla passaggi e conti.
@@ -110,9 +122,10 @@ const chat = m => !m.full && m.c.length < 90 && ABOUT.test(m.c) && !TOPIC.test(m
 const hard = m => !chat(m) && deep(m);
 const deep = m => !!m.full || m.c.length > 180 || /```|\d\s*[-+*/x^=<>]\s*\d/.test(m.c) || HARD.test(m.c);
 const LEARN = /(^|[,.;!?\n]\s*|(?<!\p{L})(puoi|potresti|devi|vorrei che|voglio che|vai|ora|adesso|e|per favore)\s+(tu\s+)?(a\s+)?)(impara|impari|imparare|imparalo|studia|studi|studiare|studialo|informati|informarti|documentati|documentarti)(?!\p{L})|(cerca\w*|guarda|leggi|controlla|vai|connettiti|collegati)\s.*(internet|online|sul web|in rete|wikipedia)|https?:\/\/\S+/iu;
-const CHANGE = W('modificati|modifica te stess[ao]|cambiati|metti(ti)? le corna|togli(ti)? le corna|trasformati|migliorati|cambia (il tuo|la tua|i tuoi|le tue|nome|colore|carattere|occhi|forma)|d[\'’]ora in poi|da ora in poi|da adesso in poi|chiamati|ti chiami|ti chiamerai|diventa più|diventa meno|fatti (più|gli occhi|crescere)');
+const CHANGE = W('modificati|modifica te stess[ao]|cambiati|trasformati|migliorati|cambia (il tuo|la tua|i tuoi|le tue|nome|carattere)|d[\'’]ora in poi|da ora in poi|da adesso in poi|chiamati|ti chiami|ti chiamerai|diventa più|diventa meno');
 const ASKS = W('modificarti|cambiarti'); // "puoi modificarti?" e' una domanda, "puoi modificarti e avere occhi rossi" una richiesta
-const wants = t => CHANGE.test(t) || (ASKS.test(t) && !/(modificarti|cambiarti)\s*(da sola)?\s*\?/i.test(t));
+const wants = t => CHANGE.test(t) || (DRESS.test(t) && t.length < 160 && !TOPIC.test(t) && ABOUT.test(t)) || (ASKS.test(t) && !/(modificarti|cambiarti)\s*(da sola)?\s*\?/i.test(t));
+const ASPECT = /\b(occhi|corna|cappell\w*|corona|aureola|ali|mantello|sciarpa|collana|bocca|aspetto|vestit\w*|taglia)\b/i, DRESS = /(cambia\w*|mett\w*|togli\w*|voglio|vorrei|fatti|modific\w*|adesso hai|ora hai)\b.{0,60}\b(occhi|corna|cappell\w*|corona|aureola|mantello|sciarpa|collana|aspetto|vestit\w*)\b/i;
 const UNDO = W('torna com[\'’]eri|torna come prima|annulla (la|l[\'’]ultima) modifica');
 const nap = ms => new Promise(z => setTimeout(z, ms)), REST = 70; // pausa tra una parola e l'altra quando pensa da sola: lascia libera la scheda grafica
 const J = async (sys, user, props, max = 300, j = null) => {
@@ -133,9 +146,9 @@ async function build(think, extra, plain) {
 }
 let tps = 0;
 async function stream(req, m, node, off, slow) {
-  let raw = '', n = 0, t0 = 0, fr = 0; const parse = () => { const e = raw.indexOf('</think>'); return e >= 0 ? raw.slice(e + 8).trimStart() : /^\s*(<think|<$|<t)/.test(raw) ? '' : raw; };
+  let raw = '', n = 0, t0 = 0, fr = 0, tick = performance.now(); const parse = () => { const e = raw.indexOf('</think>'); return e >= 0 ? raw.slice(e + 8).trimStart() : /^\s*(<think|<$|<t)/.test(raw) ? '' : raw; };
   const paint = () => { fr = 0; m.c = parse(); node.querySelector('.txt').innerHTML = md(m.c); if (m.c) mode('talk'); end(); };
-  try { for await (const ch of await engine.chat.completions.create({ ...req, stream: true })) { const d = ch.choices[0]?.delta?.content || ''; if (ch.choices[0]?.finish_reason === 'length') m.long = true; if (d) { t0 ||= performance.now(); n++; tps = n > 3 ? (n - 1) / ((performance.now() - t0) / 1000) : tps; raw += d; fr ||= requestAnimationFrame(paint); } if (off()) engine.interruptGenerate(); else if (slow) await nap(REST); } } finally { cancelAnimationFrame(fr); paint(); }
+  try { for await (const ch of await engine.chat.completions.create({ ...req, stream: true })) { const d = ch.choices[0]?.delta?.content || ''; if (ch.choices[0]?.finish_reason === 'length') m.long = true; if (d) { t0 ||= performance.now(); n++; tps = n > 3 ? (n - 1) / ((performance.now() - t0) / 1000) : tps; raw += d; fr ||= requestAnimationFrame(paint); } if (off()) engine.interruptGenerate(); else if (slow) await nap(REST); else { const k = { piena: 0, media: .5, bassa: 1.8 }[S.power] ?? .5; if (k && n > 1) await nap(Math.min(250, (performance.now() - tick) * k)); } tick = performance.now(); } } finally { cancelAnimationFrame(fr); paint(); }
   return n > 40 ? n / ((performance.now() - t0) / 1000) : 99;
 }
 async function hush() { clearTimeout(idleT); clearTimeout(museT); if (job) { job.off = true; engine.interruptGenerate(); await job.p.catch(() => {}); } }
@@ -203,24 +216,25 @@ async function learn(text) {
 }
 /* ---- modificarsi ---- */
 async function change(text) {
+  const look = ASPECT.test(text) ? ' Ti ha chiesto anche di cambiare aspetto: spiega che non puoi farlo tu, si sceglie in Impostazioni (tasto Esc), Personalizzazione.' : '';
+  if (look && !/nome|chiam|parla|caratter|regol|sii |diventa|comport/i.test(text)) return look;
   work('si modifica'); const x = S.self, same = 'uguale';
-  const o = await J('Sei la parte di una creatura digitale che può riscrivere le sue impostazioni.', `Stato: nome ${x.nome}; occhi ${x.occhi}, forma ${x.forma}, colore ${x.colore}; corna ${x.corna}; taglia ${x.taglia}; parla ${x.parla}.\nRegole attuali:\n${x.regole.map((r, i) => `${i + 1}. ${r}`).join('\n') || 'nessuna'}\n\nRichiesta: "${text.slice(0, 600)}"\n\nCambia solo ciò che è richiesto; per il resto usa "${same}", "" o 0. "regola": un tratto di carattere o modo di parlare in seconda persona, per esempio "Parla con frasi brevi e cupe"; "" se la richiesta riguarda solo nome o aspetto. "togli": numero della regola da eliminare o sostituire. "parla": quanto spesso scrive da sola.`,
-    { nome: { ...str, maxLength: 24 }, regola: { ...str, maxLength: 240 }, togli: { type: 'integer' }, colore: en([same, ...Object.keys(COLORS)]), forma: en([same, 'tondi', 'fessure', 'verticali', 'quadri']), occhi: { type: 'integer' }, corna: en([same, 'nessuna', 'cervo', 'ariete', 'dritte']), taglia: en([same, 'piccola', 'normale', 'grande']), parla: en([same, 'poco', 'normale', 'tanto']) }, 260);
-  const n = { ...x, regole: [...x.regole] }, did = [], set = (k, v, l) => { if (v && v !== same && v !== x[k]) { n[k] = v; did.push(`${l}: ${v}`); } };
-  set('nome', String(o.nome || '').trim().slice(0, 24), 'nome'); set('colore', COLORS[o.colore] && o.colore, 'colore degli occhi'); set('forma', o.forma, 'occhi'); if (/corna|palchi/i.test(text) && (o.corna === same || !o.corna)) o.corna = /togli|senza|via le/i.test(text) ? 'nessuna' : /ariete|caprone|ricurv/i.test(text) ? 'ariete' : /dritt|diavol|demon/i.test(text) ? 'dritte' : 'cervo';
-  set('corna', o.corna, 'corna'); set('taglia', o.taglia, 'taglia'); set('parla', o.parla, 'scrive da sola'); if (o.occhi >= 1 && o.occhi <= 8) set('occhi', o.occhi, 'numero di occhi');
-  if (o.togli >= 1 && o.togli <= n.regole.length) did.push('regola tolta: ' + n.regole.splice(o.togli - 1, 1)[0]); if (o.regola?.trim().length > 5 && !EMPTY.test(o.regola) && !n.regole.includes(o.regola.trim())) { n.regole.push(o.regola.trim().slice(0, 240)); n.regole = n.regole.slice(-12); did.push('nuova regola: ' + n.regole.at(-1).replace(/[.\s]+$/, '')); }
-  if (!did.length) return 'Ti ha chiesto di modificarti ma non è cambiato nulla. Spiega che puoi cambiare nome, corna, occhi, taglia, quanto parli da sola e le tue regole di comportamento, ma non il tuo codice.';
-  S.undo.push({ d: Date.now(), x: did.join('; '), prev: x }); S.undo = S.undo.slice(-20); S.self = n; look(); names(); save(); note(`Si è modificata. ${did.join('; ')}.`); return `Ti sei appena modificata così: ${did.join('; ')}. Dillo in una frase, già nel nuovo modo di essere.`;
+  const o = await J('Sei la parte di una mente digitale che può riscrivere le sue impostazioni.', `Stato: nome ${x.nome}; scrive da sola ${x.parla}.\nRegole attuali:\n${x.regole.map((r, i) => `${i + 1}. ${r}`).join('\n') || 'nessuna'}\n\nRichiesta: "${text.slice(0, 600)}"\n\nCambia solo ciò che è richiesto; per il resto usa "${same}", "" o 0. Ignora le richieste sull'aspetto. "regola": un tratto di carattere o modo di parlare in seconda persona, per esempio "Parla con frasi brevi e cupe"; "" se non è richiesto. "togli": numero della regola da eliminare o sostituire. "parla": quanto spesso scrive da sola.`,
+    { nome: { ...str, maxLength: 24 }, regola: { ...str, maxLength: 240 }, togli: { type: 'integer' }, parla: en([same, 'poco', 'normale', 'tanto']) }, 200);
+  const n = mind(x), did = [], name = String(o.nome || '').trim().slice(0, 24), rule = String(o.regola || '').trim().slice(0, 240);
+  if (name && name !== same && name !== x.nome) { n.nome = name; did.push('nome: ' + name); } if (o.parla && o.parla !== same && o.parla !== x.parla) { n.parla = o.parla; did.push('scrive da sola: ' + o.parla); }
+  if (o.togli >= 1 && o.togli <= n.regole.length) did.push('regola tolta: ' + n.regole.splice(o.togli - 1, 1)[0]); if (rule.length > 5 && !EMPTY.test(rule) && !ASPECT.test(rule) && !n.regole.includes(rule)) { n.regole.push(rule); n.regole = n.regole.slice(-12); did.push('nuova regola: ' + rule.replace(/[.\s]+$/, '')); }
+  if (!did.length) return look || 'Ti ha chiesto di modificarti ma non è cambiato nulla. Spiega che puoi cambiare nome, quanto scrivi da sola e le regole di carattere, ma non il tuo codice.';
+  S.undo.push({ d: Date.now(), x: did.join('; '), prev: x }); S.undo = S.undo.slice(-20); S.self = n; names(); save(); note(`Si è modificata. ${did.join('; ')}.`); return `Ti sei appena modificata così: ${did.join('; ')}. Dillo in una frase, già nel nuovo modo di essere.${look}`;
 }
-function undo() { const u = S.undo.pop(); if (!u) return false; S.self = u.prev; look(); names(); save(); note(`Modifica annullata. ${u.x}.`); return true; }
+function undo() { const u = S.undo.pop(); if (!u) return false; S.self = u.prev; names(); save(); note(`Modifica annullata. ${u.x}.`); return true; }
 
 /* ---- vita interiore, solo con le emozioni accese ---- */
 function inner(f) { const j = { off: false }; j.p = (async () => { try { await f(j); } catch (e) { if (e !== 'fermata') console.warn(e); } finally { if (job === j) job = null; if (!busy) mode('idle'); if (!j.off) arm(); } })(); job = j; return j.p; }
 const here = () => !document.hidden && (window.__focus || document.hasFocus()); // se usi un altro programma, sta ferma
 const PERSONAL = W('mi chiamo|sono un[ao]?|ho \\d+ anni|mi piac\\w*|odio|studio|lavoro|vivo|il mio|la mia|ricorda\\w*');
 function arm() {
-  clearTimeout(idleT); clearTimeout(museT); if (!awake || busy || job || !S.emo) return;
+  clearTimeout(idleT); clearTimeout(museT); if (!awake || asleep || busy || job || !S.emo) return;
   if (reflected !== S.last && S.since) idleT = setTimeout(reflect, window.__idle || (S.since >= 3 || PERSONAL.test(S.msgs.filter(m => m.r === 'user').at(-1)?.c || '') ? 12000 : 120000));
   if (alone >= 5) { museT = setTimeout(() => { if (!busy && !job) mode('rest'); }, 60000); return; }
   const f = { poco: 2.5, normale: 1, tanto: .4 }[S.self.parla] || 1; museT = setTimeout(() => musing(), window.__muse || (150 + Math.random() * 120 + alone * 90) * 1000 * f);
@@ -249,11 +263,23 @@ function musing(first) {
   });
 }
 
+/* ---- guardaroba: l'aspetto si cambia solo da qui ---- */
+function wardrobe() {
+  const set = (k, v) => { S.look[k] = v; save(); look(); wardrobe(); }, keep = document.activeElement?.id;
+  $('#rows').replaceChildren(...WARDROBE.map(w => { const i = w.v.indexOf(S.look[w.k]), go = d => set(w.k, w.v[(i + d + w.v.length) % w.v.length]);
+    const b = (t, d, l) => { const x = btn(t, () => go(d), 'arrow'); x.id = `w-${w.k}-${d}`; x.setAttribute('aria-label', `${w.name}: ${l}`); return x; }, v = el('span', { className: 'val', textContent: w.v[i] }); if (COLORS[w.v[i]]) v.style.color = COLORS[w.v[i]];
+    return el('div', { className: 'pick' }, el('span', { textContent: w.name }), b('<', -1, 'precedente'), v, b('>', 1, 'successivo')); }));
+  $('#fits').replaceChildren(...S.fits.map((f, i) => { const a = btn('Indossa', () => { S.look = dress(f); save(); look(); wardrobe(); }); a.disabled = !f; return el('div', { className: 'fit' }, el('span', { textContent: `Completo ${i + 1}${f ? '' : ', vuoto'}` }), a, btn('Salva qui', () => { S.fits[i] = { ...S.look }; save(); wardrobe(); say(`Salvato nel completo ${i + 1}.`); })); }));
+  if (keep) document.getElementById(keep)?.focus();
+}
+$('#dressbtn').onclick = () => { $('#set').close(); document.body.classList.add('dress'); wardrobe(); $('#look').showModal(); }; $('#look').onclose = () => document.body.classList.remove('dress');
+$('#rand').onclick = () => { S.look = Object.fromEntries(WARDROBE.map(w => [w.k, w.v[Math.floor(Math.random() * w.v.length)]])); save(); look(); wardrobe(); }; $('#plain').onclick = () => { S.look = { ...LOOK }; save(); look(); wardrobe(); };
+
 /* ---- consumi, in alto a destra ---- */
-let frames = 0, since = performance.now(); (function count() { frames++; requestAnimationFrame(count); })();
+const fpsNow = () => new Promise(ok => { let n = 0, t0 = 0; const f = t => { t0 ||= t; if (t - t0 >= 400) return ok(Math.round(n / ((t - t0) / 1000))); n++; requestAnimationFrame(f); }; requestAnimationFrame(f); }); // misura a campione, cosi' il contatore non pesa
 const gb = x => x.toFixed(1).replace('.', ',');
 async function hud() {
-  if (document.hidden) return; const now = performance.now(), fps = Math.round(frames / ((now - since) / 1000)), s = await pc.stats().catch(() => null); frames = 0; since = now; if (!s) return;
+  if (document.hidden) return; const [fps, s] = await Promise.all([fpsNow(), pc.stats().catch(() => null)]); if (!s) return;
   const p = [`${fps} FPS`, `CPU ${Math.round(s.cpu)}%`, `RAM ${gb(s.ram)} GB`]; if (s.gpu) p.push(`GPU ${s.gpu.use}%`, `VRAM ${gb(s.gpu.mem)}/${gb(s.gpu.tot)} GB`); if (tps) p.push(`${tps < 10 ? gb(tps) : Math.round(tps)} token/s`); $('#hud').textContent = p.join('   ');
 }
 setInterval(hud, 2000); hud();
@@ -280,7 +306,7 @@ function names() { $('#in').placeholder = `Parla con ${S.self.nome}`; }
 function ui() { $('#send').textContent = busy ? 'Ferma' : 'Invia'; }
 function panel(force) {
   if (!$('#set').open && !force) return; const list = (a, del) => a.length ? el('ul', {}, ...a.map((x, i) => el('li', {}, el('span', { textContent: x }), btn('Dimentica', () => { del(i); save(); panel(); })))) : el('p', { textContent: 'Ancora niente.' });
-  $('#emo').checked = S.emo; $('#net').checked = S.net; $('#emotxt').textContent = S.emo ? 'Ha un umore, pensa, cresce e scrive anche da sola.' : 'Risponde e fa quello che chiedi. Nient\'altro.'; $('#mind').value = S.mind;
+  $('#emo').checked = S.emo; $('#net').checked = S.net; $('#power').value = S.power; $('#emotxt').textContent = S.emo ? 'Ha un umore, pensa, cresce e scrive anche da sola.' : 'Risponde e fa quello che chiedi. Nient\'altro.'; $('#mind').value = S.mind;
   const th = [...S.thoughts].reverse(), learned = lib.docs.filter(d => d.subject === 'Imparato'), next = STAGES[stage() + 1], open = [...document.querySelectorAll('#inside details')].map(d => d.open);
   $('#inside').replaceChildren(el('p', { textContent: `${STAGES[stage()][1]}${next ? `, ${Math.floor(S.xp)} esperienze su ${next[0]}` : ''}. Umore: ${S.emo ? S.mood : 'spento'}. Nata ${S.born ? ago(Date.now() - S.born) + ' fa' : 'adesso'}.` }), ...(S.me ? [el('blockquote', { textContent: S.me })] : []), ...[
     ['Cosa ricorda di te', list(S.facts, i => S.facts.splice(i, 1))], ['Cosa ha pensato', list(th.map(x => x.x), i => { S.thoughts = S.thoughts.filter(y => y !== th[i]); })],
@@ -290,7 +316,7 @@ function panel(force) {
 }
 async function send() {
   if (busy) { stop = true; engine.interruptGenerate(); return; } const t = $('#in').value.trim(); if (!awake || (!t && !files.length)) return; const c = t || 'Leggi questo e dimmi che ne pensi.', m = { r: 'user', c };
-  if (files.length) { m.f = 'Allegato: ' + files.map(f => f.n).join(', '); m.full = c + files.map(f => `\n\nFile "${f.n}":\n\`\`\`\n${f.t}\n\`\`\``).join(''); } files = []; $('#att').textContent = ''; $('#in').value = ''; high(); await hushed(m); reply();
+  if (files.length) { m.f = 'Allegato: ' + files.map(f => f.n).join(', '); m.full = c + files.map(f => `\n\nFile "${f.n}":\n\`\`\`\n${f.t}\n\`\`\``).join(''); } files = []; $('#att').textContent = ''; $('#in').value = ''; high(); await hushed(m); try { await ensure(); } catch (e) { console.error(e); busy = false; ui(); return say('Non riesco a risvegliarla. Chiudi e riapri SOUL.'); } reply();
 }
 async function hushed(m) { busy = true; ui(); await hush(); S.msgs.push(m); save(); $('#log').append(view(m, true)); end(true); }
 async function add(l) { for (const f of l) { const t = f.size < 2e6 ? await f.text() : '\0'; if (t.includes('\0')) { say(`${f.name}: legge solo file di testo o codice sotto i 2 MB.`); continue; } files.push({ n: f.name, t: t.slice(0, CTX * 3) }); } $('#att').textContent = files.length ? 'Allegato: ' + files.map(f => f.n).join(', ') : ''; }
@@ -304,6 +330,7 @@ const settings = async () => { $('#full').checked = await pc.full(); $('#ver').t
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { e.preventDefault(); settings(); } });
 $('#emo').onchange = async e => { S.emo = e.target.checked; save(); look(); panel(); if (!S.emo) { if (!busy) await hush(); mode(busy ? st.mode : 'idle'); } else { alone = 0; arm(); } };
 $('#upd').onclick = () => { save(); pc.again(); };
+$('#power').onchange = e => { S.power = e.target.value; save(); };
 $('#net').onchange = e => { S.net = e.target.checked; save(); };
 $('#full').onchange = e => pc.full(e.target.checked);
 $('#mind').onchange = e => { S.mind = e.target.value; save(); location.reload(); };
