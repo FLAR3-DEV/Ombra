@@ -18,12 +18,21 @@ const own = e => e.senderFrame === win?.webContents.mainFrame;
 ipcMain.handle('again', e => { if (own(e)) { app.relaunch(); app.exit(0); } });
 ipcMain.handle('quit', e => own(e) && app.quit());
 ipcMain.handle('full', (e, on) => { if (!own(e)) return; if (typeof on === 'boolean') win.setFullScreen(on); return win.isFullScreen(); });
-// Consumi: CPU e RAM solo di SOUL, GPU e VRAM di tutta la scheda (solo NVIDIA).
+// Consumi: CPU e RAM solo di SOUL, GPU e VRAM di tutta la scheda.
+const WIN = process.platform === 'win32' || (!app.isPackaged && process.env.OMBRA_TEST), run = (f, a) => new Promise(ok => execFile(f, a, { timeout: 6000, windowsHide: true, maxBuffer: 4e6 }, (er, out) => ok(er ? '' : out)));
+const KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}'; let best;
+const adapter = () => best ||= (async () => { // nome e memoria della scheda migliore: prima NVIDIA, poi il registro di Windows (AMD, Intel)
+  const n = (await run('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'])).trim().split('\n')[0].split(','); if (n.length === 2 && +n[1]) return { name: n[0].trim(), mb: +n[1], nv: true }; if (!WIN) return { name: '', mb: 0 };
+  const read = async v => { const o = {}; let k = ''; for (const l of (await run('reg', ['query', KEY, '/s', '/v', v])).split(/\r?\n/)) { if (/^HKEY/.test(l)) k = l.trim(); else { const m = /REG_\w+\s+(.+)$/.exec(l); if (m && /\\\d{4}$/.test(k)) o[k] = m[1].trim(); } } return o; };
+  const mem = await read('HardwareInformation.qwMemorySize'), name = await read('DriverDesc'), top = Object.entries(mem).map(([k, v]) => ({ name: name[k] || '', mb: Math.round(Number(v) / 1048576) || 0 })).sort((a, b) => b.mb - a.mb)[0]; return top || { name: Object.values(name)[0] || '', mb: 0 };
+})();
+const PS = `$ErrorActionPreference='SilentlyContinue';while($true){if(-not(Get-Process -Id ${process.pid})){exit};$e=Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Filter 'UtilizationPercentage>0';$u=($e|Group-Object{($_.Name -split 'engtype_')[1]}|ForEach-Object{($_.Group|Measure-Object UtilizationPercentage -Sum).Sum}|Measure-Object -Maximum).Maximum;$m=Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory|Sort-Object DedicatedUsage -Descending|Select-Object -First 1;[Console]::Out.WriteLine('OK '+[int]$u+' '+[math]::Round($m.DedicatedUsage/1MB)+' '+[math]::Round($m.SharedUsage/1MB));Start-Sleep 4}`;
 let smi, gpu = null;
-function watch() {
-  if (smi !== undefined) return; try { smi = spawn('nvidia-smi', ['--query-gpu=utilization.gpu,memory.used,memory.total', '--format=csv,noheader,nounits', '-l', '2'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { smi = null; return; }
+async function watch() {
+  if (smi !== undefined) return; smi = null; const a = await adapter(); if (!a.nv && !WIN) return;
+  try { smi = a.nv ? spawn('nvidia-smi', ['--query-gpu=utilization.gpu,memory.used,memory.total', '--format=csv,noheader,nounits', '-l', '2'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }) : spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PS], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return; }
   smi.on('error', () => { smi = null; gpu = null; }); smi.on('exit', () => { gpu = null; });
-  smi.stdout.on('data', d => { const v = String(d).trim().split('\n').at(-1).split(',').map(Number); if (v.length === 3 && v.every(Number.isFinite)) gpu = { use: v[0], mem: v[1] / 1024, tot: v[2] / 1024 }; });
+  smi.stdout.on('data', d => { const l = String(d).trim().split('\n').at(-1).trim(); if (a.nv) { const v = l.split(',').map(Number); if (v.length === 3 && v.every(Number.isFinite)) gpu = { use: v[0], mem: v[1] / 1024, tot: v[2] / 1024 }; } else { const m = /^OK (\d+) (\d+) (\d+)$/.exec(l); if (m && +m[2] > 0) gpu = { use: Math.min(100, +m[1]), mem: m[2] / 1024, tot: a.mb / 1024, extra: m[3] / 1024 }; } });
 }
 app.on('will-quit', () => smi?.kill()); process.on('exit', () => smi?.kill());
 ipcMain.handle('stats', e => { if (!own(e)) return; watch(); const m = app.getAppMetrics(); return { cpu: m.reduce((a, x) => a + x.cpu.percentCPUUsage, 0) / os.cpus().length, ram: m.reduce((a, x) => a + (x.memory.privateBytes || x.memory.workingSetSize), 0) / 1048576, gpu }; });
@@ -52,8 +61,8 @@ ipcMain.handle('memKeep', async (e, rel) => { if (!own(e)) return; const p = awa
 ipcMain.handle('memOpen', async e => { if (own(e)) { await memReady; return shell.openPath(MEM); } });
 const discord = require('./discord.js');
 ipcMain.handle('discord', (e, o) => own(e) ? discord.update(o) : undefined); app.on('will-quit', () => discord.stop());
-ipcMain.handle('card', () => new Promise(ok => execFile('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader'], { timeout: 4000, windowsHide: true }, (er, out) => ok(er ? '' : out.trim().split('\n')[0]))));
-ipcMain.handle('vram', () => new Promise(ok => execFile('nvidia-smi', ['--query-gpu=memory.total', '--format=csv,noheader,nounits'], { timeout: 4000, windowsHide: true }, (er, out) => ok(er ? 0 : Math.max(0, ...out.split('\n').map(Number).filter(Boolean))))));
+ipcMain.handle('card', async () => { const a = await adapter(); return a.name ? a.name + (a.mb ? `, ${(a.mb / 1024).toFixed(0)} GB` : '') : ''; });
+ipcMain.handle('vram', async () => (await adapter()).mb);
 const strip = h => h.replace(/<(script|style|noscript|svg|nav|footer|header|form)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<pre[^>]*>|<\/pre>/gi, '\n').replace(/<(p|div|li|h\d|br|tr|section|article)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&(nbsp|amp|lt|gt|quot|#39|#x27);/g, (m, k) => ({ nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"' }[k] || "'")).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
 ipcMain.handle('page', async (e, u) => {
   if (!own(e) || !web(u)) throw new Error('Indirizzo non valido');

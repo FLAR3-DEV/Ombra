@@ -83,4 +83,13 @@ export async function wiki(q, lang, n, max = 120000) { // cerca e legge voci
     await add({ id: `w${lang === 'it' ? '' : lang}:` + p.title, title: p.title, subject: 'Imparato', url: p.canonicalurl || p.fullurl, text: t.replace(/\{\\displaystyle[^\n]*\}/g, '').slice(0, max) }); out.push(p.title); }
   return out;
 }
+// Cerca su Wikipedia un argomento preciso e tiene solo le voci che ne parlano davvero.
+export async function about(topic, lang, n) {
+  const words = norm(topic).match(/[a-z0-9]{3,}/g) || [], base = API.replace('//it.', `//${lang}.`), stem = w => w.length > 4 ? w.slice(0, -1) : w, hit = t => { const x = norm(t); return words.length > 0 && words.every(w => x.includes(stem(w))); };
+  const j = await (await fetch(base + '&generator=search&gsrlimit=' + n + '&gsrsearch=' + encodeURIComponent(topic) + '&prop=info|extracts&inprop=url&exintro=1&explaintext=1&exlimit=max')).json(), out = [];
+  for (const p of (j.query?.pages || []).sort((a, b) => a.index - b.index)) { if (!hit(p.title + ' ' + (p.extract || '').slice(0, 1200)) || out.length >= 2) continue; const e = await (await fetch(base + '&prop=extracts&explaintext=1&redirects=1&titles=' + encodeURIComponent(p.title))).json(), t = e.query?.pages?.[0]?.extract || p.extract;
+    await add({ id: `w${lang === 'it' ? '' : lang}:` + p.title, title: p.title, subject: 'Imparato', url: p.canonicalurl || p.fullurl, text: t.replace(/\{\\displaystyle[^\n]*\}/g, '').slice(0, 40000) }); out.push(p.title); }
+  return out;
+}
+export const knows = topic => { const w = norm(topic).match(/[a-z0-9]{3,}/g) || []; return w.length > 0 && chunks.some(c => { const x = norm(c.d.title + ' ' + c.text); return w.every(k => x.includes(k.length > 4 ? k.slice(0, -1) : k)); }); };
 export function random() { const d = docs.filter(x => x.text.length > 400 && x.subject !== 'Memorie'), p = d.length ? d : CORE, x = p[Math.floor(Math.random() * p.length)]; return { title: x.title, text: x.text.slice(0, 900) }; }
