@@ -1,10 +1,11 @@
 import { MLCEngine, WebWorkerMLCEngine, prebuiltAppConfig, hasModelInCache, marked, DOMPurify } from './vendor.js';
 import * as lib from './lib.js';
+import { Zero } from './zero.js';
 import { creature, COLORS, WARDROBE } from './creature.js';
 const $ = s => document.querySelector(s), pc = window.pc;
 const el = (t, p = {}, ...k) => { const n = Object.assign(document.createElement(t), p); n.append(...k.filter(x => x != null)); return n; };
 const btn = (t, f, c = 'link') => el('button', { type: 'button', textContent: t, className: c, onclick: f });
-const KEY = 'ombra.v1', CTX = 8192, MIND = { '9B': [5.2, 'grande'], '4B': [2.4, 'media'], '2B': [1.2, 'piccola'] }, ORDER = ['9B', '4B', '2B'];
+const KEY = 'ombra.v1', CTX = 8192, MIND = { '9B': [5.2, 'grande'], '4B': [2.4, 'media'], '2B': [1.2, 'piccola'], '0': [0, 'Zero'] }, ORDER = ['9B', '4B', '2B'];
 const MOODS = ['serena', 'curiosa', 'divertita', 'malinconica', 'inquieta', 'concentrata'];
 const SELF = { nome: 'SOUL', regole: [], parla: 'normale' };
 const LOOK = Object.fromEntries(WARDROBE.map(w => [w.k, w.def]));
@@ -35,19 +36,22 @@ function look() { const i = stage(), a = STAGES[i][0], b = STAGES[i + 1]?.[0] ??
 let engine = null, awake = false, waking = false, busy = false, stop = false, f16 = false, gpu = null, vram = 0, job = null, idleT = 0, museT = 0, alone = 0, files = [], reflected = 0;
 const id = k => `Qwen3.5-${k}-q4${f16 ? 'f16' : 'f32'}_1-MLC`;
 const cfg = () => ({ ...prebuiltAppConfig, cacheBackend: 'cache', model_list: prebuiltAppConfig.model_list.map(m => m.model_id.startsWith('Qwen3.5') ? { ...m, overrides: { ...m.overrides, context_window_size: CTX } } : m) });
-const cached = k => hasModelInCache(id(k), cfg()).catch(() => false);
+const zero = () => S.mind === '0', kind = () => zero() ? 'z' : S.emo ? 'e' : 'n'; // Zero: la rete fatta da zero, vedi zero.js
+const cached = k => k === '0' ? Promise.resolve(true) : hasModelInCache(id(k), cfg()).catch(() => false);
 async function fits(gb) {
   let d; const bufs = [];
   try { d = await gpu.requestDevice(); d.pushErrorScope('out-of-memory'); const n = Math.min(d.limits.maxBufferSize, 256 * 2 ** 20), enc = d.createCommandEncoder(); for (let i = 0; i < gb * 2 ** 30 / n; i++) { const b = d.createBuffer({ size: n, usage: 8 }); bufs.push(b); enc.clearBuffer(b); } d.queue.submit([enc.finish()]); await d.queue.onSubmittedWorkDone(); return !(await d.popErrorScope()); } catch { return false; } finally { bufs.forEach(b => b.destroy()); d?.destroy(); }
 }
 async function choose() {
-  gpu = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null); if (!gpu) return null; f16 = gpu.features.has('shader-f16'); if (S.mind) return S.mind;
+  if (S.mind === '0') return '0';
+  gpu = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null); if (!gpu) return '0'; // senza scheda grafica c'e' comunque Zero
+  f16 = gpu.features.has('shader-f16'); if (S.mind) return S.mind;
   const v = (gpu.info?.vendor || '').toLowerCase(); vram = await pc.vram().catch(() => 0);
   if (vram > 3000) return vram >= 10000 ? '9B' : vram >= 5500 ? '4B' : '2B'; const big = /nvidia|amd|apple/.test(v);
   if (big && await fits(7)) return '9B'; return (big || /intel|qualcomm/.test(v)) && await fits(4.5) ? '4B' : '2B';
 }
 let worker = null;
-function newEngine() { worker?.terminate(); worker = new Worker('mente.js', { type: 'module' }); worker.addEventListener('error', e => console.error('mente', e.message)); return new WebWorkerMLCEngine(worker, { appConfig: cfg() }); }
+function newEngine() { worker?.terminate(); worker = null; if (zero()) return new Zero(); worker = new Worker('mente.js', { type: 'module' }); worker.addEventListener('error', e => console.error('mente', e.message)); return new WebWorkerMLCEngine(worker, { appConfig: cfg() }); }
 async function wake() {
   if (waking) return; waking = true; $('#go').hidden = $('#smaller').hidden = true; $('#gerr').textContent = ''; let k = S.mind;
   for (;;) {
@@ -66,7 +70,7 @@ async function wake() {
 }
 // Se non la usi per un po' libera la memoria video; quando torni si riprende il modello dal disco.
 let asleep = false, waker = null, restT = 0, freeing = null;
-async function release() { if (!awake || busy || asleep || here()) return; await hush(); if (busy || here()) return; asleep = true; mode('rest'); freeing = engine.unload().catch(e => console.warn(e)); await freeing; freeing = null; }
+async function release() { if (zero() || !awake || busy || asleep || here()) return; await hush(); if (busy || here()) return; asleep = true; mode('rest'); freeing = engine.unload().catch(e => console.warn(e)); await freeing; freeing = null; }
 const GPU_LOST = /lost|dispos|memory|not loaded|instance dropped/i;
 async function recover() { // la scheda grafica si e' fermata: motore nuovo, stesso modello
   work('la scheda grafica si è fermata, riparto'); engine = window.__engine || newEngine(); await engine.reload(id(S.mind)); asleep = false; work('');
@@ -80,7 +84,7 @@ window.addEventListener('focus', () => { clearTimeout(restT); if (asleep) ensure
 async function gate(err) {
   st.mode = 'sleep'; st.wake = 0; $('#gate').hidden = false; $('#game').hidden = true; $('#gerr').textContent = err || '';
   if (!S.mind) { $('#ginfo').textContent = 'Non riesco a usare la scheda grafica. Aggiorna i driver video e riavvia.'; return; }
-  const [gb, n] = MIND[S.mind], have = await cached(S.mind); $('#ginfo').textContent = have ? 'La sua mente è già su questo PC.' : `Mente ${n}: circa ${String(gb).replace('.', ',')} GB, da scaricare una volta sola. Poi vive qui anche senza Internet.`; $('#go').hidden = false; $('#smaller').hidden = S.mind === '2B';
+  const [gb, n] = MIND[S.mind], have = await cached(S.mind); if (zero()) { $('#ginfo').textContent = 'Mente Zero: fatta da zero, piccola e un po\' ingenua. Non scarica niente e non usa la scheda grafica.'; $('#go').hidden = false; $('#smaller').hidden = true; return; } $('#ginfo').textContent = have ? 'La sua mente è già su questo PC.' : `Mente ${n}: circa ${String(gb).replace('.', ',')} GB, da scaricare una volta sola. Poi vive qui anche senza Internet.`; $('#go').hidden = false; $('#smaller').hidden = S.mind === '2B';
 }
 const ready = lib.rebuild();
 async function study() { if (!navigator.onLine) return; await lib.readAll(S.read, (a, b, t) => { status(a < b ? `legge ${t}, ${a} di ${b}` : ''); if (a % 10 === 0) save(); }); status(''); save(); }
@@ -145,6 +149,7 @@ const str = { type: 'string' }, en = a => ({ type: 'string', enum: a });
 let thread = null, lastReq = null, topicNow = '', turnsOn = 0; const REFERS = W('e|lei|lui|loro|suo|sua|suoi|sue|le|gli|l[\'’]ha|nat[oa]|compleanno|quanti anni|et[àa]|che lavoro|dove (vive|abita)|quando'); // topicNow: file delle memorie di cui si sta parlando
 const size = ms => ms.reduce((n, m) => n + tok(m.content), 0);
 async function build(u, lvl, extra, plain) {
+  if (zero()) { const turns = []; for (const m of S.msgs) { if (m.k !== 'z' || m.err || m.bad || m.own || m.r === 'note') continue; if (m.r === 'user') turns.push({ q: m.c }); else if (turns.length) turns.at(-1).a = m.c; } return { cut: false, src: [], next: { key: 'z', msgs: [] }, req: { messages: [{ role: 'user', content: u.c }], turns: turns.slice(-4).filter((t, i, l) => t.a || i === l.length - 1) } }; }
   const text = u.full || u.c, users = S.msgs.filter(m => m.r === 'user'), prev = users.at(-2)?.c || '', q = (focus || u.c).slice(0, 600), follow = u.c.length < 60 && /^(e |continua|spiega|approfondisci|perch[eéè]\s*\??$|come mai)/iu.test(u.c); mode('read');
   let mem = await lib.mem(q, lvl ? 3000 : 2200); // il discorso continua sullo stesso file solo se il messaggio e' breve, si riferisce a qualcuno e non parla d'altro
   if (!mem.length && topicNow && turnsOn < 4 && u.c.length < 70 && REFERS.test(u.c) && !(await lib.search(q, 900, true)).length) mem = (await lib.mem(`${topicNow} ${u.c}`, 2200)).filter(x => x.named); else if (prev && !mem.length && !topicNow && follow) mem = await lib.mem(prev.slice(0, 300) + ' ' + u.c, 1500);
@@ -158,7 +163,7 @@ async function build(u, lvl, extra, plain) {
   const wrapUp = () => (parts.length ? parts.join('\n\n') + '\n\nMessaggio:\n' : '') + body; let msgs = t ? [...t.msgs, { role: 'user', content: wrapUp() }] : null;
   if (!msgs || size(msgs) > room) { // filo nuovo: istruzioni, ultimi messaggi essenziali, richiesta
     if (code && !parts.includes(CODEGUIDE)) parts.push(CODEGUIDE); const sys = { role: 'system', content: who() }, over = tok(sys.content) + tok(wrapUp()) - room; if (over > 0) { cut = true; body = body.slice(0, Math.max(300, body.length - over * 3 - 200)) + '\n[testo tagliato]'; }
-    const tag = S.emo ? 'e' : 'n', old = []; let left = Math.min(room - tok(sys.content) - tok(wrapUp()), lvl ? 900 : 1100), other = 0;
+    const tag = kind(), old = []; let left = Math.min(room - tok(sys.content) - tok(wrapUp()), lvl ? 900 : 1100), other = 0;
     for (let i = S.msgs.length - 2; i >= 0; i--) { const m = S.msgs[i]; if (m.err || m.bad || m.r === 'note' || (m.own && (!S.emo || i < S.msgs.length - 4))) continue; if (m.k !== tag && ++other > 2) break; const c = m.c.length > 1200 ? m.c.slice(0, 1200) + ' [...]' : m.c; if ((left -= tok(c)) < 0 || old.length >= 10) break; old.unshift({ role: m.r, content: c }); }
     while (old[0]?.role === 'assistant') old.shift(); msgs = [sys, ...old, { role: 'user', content: wrapUp() }]; t = null;
   }
@@ -168,19 +173,19 @@ let tps = 0;
 let wait = 0; // secondi prima della prima parola
 async function stream(req, m, node, off, slow, limit = 0) {
   thread = null; const born = performance.now(); m.raw = ''; m.cutThink = false;
-  let raw = '', n = 0, t0 = 0, fr = 0, tick = performance.now(); const parse = () => { const e = raw.indexOf('</think>'); return e >= 0 ? raw.slice(e + 8).trimStart() : /^\s*(<think|<$|<t)/.test(raw) ? '' : raw; };
-  const paint = () => { fr = 0; m.c = parse(); node.querySelector('.txt').innerHTML = md(m.c); if (m.c) mode('talk'); end(); };
+  let shown = '', raw = '', n = 0, t0 = 0, fr = 0, tick = performance.now(); const parse = () => { const e = raw.indexOf('</think>'); return e >= 0 ? raw.slice(e + 8).trimStart() : /^\s*(<think|<$|<t)/.test(raw) ? '' : raw; };
+  const paint = () => { fr = 0; m.c = parse(); if (shown !== m.c) { shown = m.c; node.querySelector('.txt').innerHTML = md(m.c); } if (m.c) mode('talk'); end(); };
   try { for await (const ch of await engine.chat.completions.create({ ...req, stream: true })) { const d = ch.choices[0]?.delta?.content || ''; if (ch.choices[0]?.finish_reason === 'length') m.long = true; if (d) { if (!t0) { t0 = performance.now(); if (!slow) wait = (t0 - born) / 1000; } n++; tps = n > 3 ? (n - 1) / ((performance.now() - t0) / 1000) : tps; raw += d; m.raw = raw; fr ||= requestAnimationFrame(paint); if (limit && n > limit && /^\s*<think/.test(raw) && !raw.includes('</think>')) m.cutThink = true; } if (off() || m.cutThink) engine.interruptGenerate(); else if (slow) await nap(REST); else { const k = { piena: 0, media: .15, bassa: 1.2 }[S.power] ?? .15; if (k && n > 1) await nap(Math.min(250, (performance.now() - tick) * k)); } tick = performance.now(); } } finally { cancelAnimationFrame(fr); paint(); }
   return n > 40 ? n / ((performance.now() - t0) / 1000) : 99;
 }
 async function hush() { clearTimeout(idleT); clearTimeout(museT); if (job) { job.off = true; engine.interruptGenerate(); await job.p.catch(() => {}); } }
 async function reply() {
   busy = true; stop = false; alone = 0; ui(); await hush(); const u = S.msgs.at(-1); let extra = '', facts = ''; focus = nosource = ''; mode('read'); lib.pause(true);
-  try {
+  if (!zero()) try {
     if (!stop && UNDO.test(u.c)) extra = undo() ? 'Hai appena annullato la tua ultima modifica: confermalo in una frase.' : 'Non c\'è nessuna modifica da annullare: dillo.';
     else if (!stop && NOTE.test(u.c) && !/\?\s*$/.test(u.c)) extra = await noted(); else if (!stop && LEARN.test(u.c)) extra = await learn(u.c); else if (!stop && wants(u.c)) extra = await change(u.c); else if (!stop && !chat(u) && !u.full && u.c.length > 8) facts = await prepare(u.c);
   } catch (e) { console.error(e); }
-  work(''); const m = { r: 'assistant', c: '', k: S.emo ? 'e' : 'n' }; let lvl = extra ? 0 : level(u); extra ||= facts; const node = view(m, false); node.classList.add('live'); $('#log').append(node); end(true);
+  work(''); const m = { r: 'assistant', c: '', k: kind() }; let lvl = extra || zero() ? 0 : level(u); extra ||= facts; const node = view(m, false); node.classList.add('live'); $('#log').append(node); end(true);
   if (nosource && !stop) m.c = `Non lo so. Su "${nosource}" non ho trovato niente: né nelle memorie, né in biblioteca, né su Wikipedia, e non voglio inventare. Se vuoi che lo sappia, scrivimelo oppure metti un file nelle memorie.`; // nessuna fonte: non si interpella nemmeno il modello
   let saved = false, crash = '';
   for (let go = 0; go < 3 && !stop && !nosource; go++) {
@@ -191,10 +196,10 @@ async function reply() {
         sp = await stream({ ...req, messages: next.msgs, extra_body: { enable_thinking: false } }, m, node, () => stop);
       }
       lastReq = { ...req, messages: next.msgs }; if (!stop && !m.long && m.raw) thread = { ...next, msgs: [...next.msgs, { role: 'assistant', content: m.raw }] };
-      if (sp < 6) slow(sp); } catch (e) { console.error(e); if (!stop) { const x = String(e?.message || e); if (GPU_LOST.test(x)) { crash = x; if (!saved) { saved = true; m.c = ''; try { await recover(); lvl = 0; continue; } catch (e2) { console.error(e2); } } m.err = `La scheda grafica non ha retto${S.mind === '2B' ? '. Chiudi i programmi che la usano, come Unreal, e riapri SOUL' : ': in Impostazioni prova una mente più piccola'}. (${x.slice(0, 160)})`; } else m.err = 'Qualcosa si è rotto: ' + x; } }
+      if (sp < 6 && !zero()) slow(sp); } catch (e) { console.error(e); if (!stop) { const x = String(e?.message || e); if (GPU_LOST.test(x)) { crash = x; if (!saved) { saved = true; m.c = ''; try { await recover(); lvl = 0; continue; } catch (e2) { console.error(e2); } } m.err = `La scheda grafica non ha retto${S.mind === '2B' ? '. Chiudi i programmi che la usano, come Unreal, e riapri SOUL' : ': in Impostazioni prova una mente più piccola'}. (${x.slice(0, 160)})`; } else m.err = 'Qualcosa si è rotto: ' + x; } }
     if (m.c || m.err || stop || !lvl) break; lvl = 0; m.long = false;
   }
-  if (m.c && !m.err && !m.long && !stop && !nosource) await repair(m, node); if (m.c && !nosource && !m.src?.length && FACT.test(u.c) && !chat(u) && !MINE.test(u.c)) m.unsure = true;
+  if (m.c && !m.err && !m.long && !stop && !nosource && !zero()) await repair(m, node); if (m.c && !nosource && !zero() && !m.src?.length && FACT.test(u.c) && !chat(u) && !MINE.test(u.c)) m.unsure = true;
   if (!m.c && !m.err) m.err = stop ? 'Interrotta.' : 'Non ha trovato le parole. Riprova.';
   delete m.raw; delete m.cutThink; S.msgs.push(m); S.last = Date.now(); grow(1); save(); S.since++; busy = false; lib.pause(false); work(''); node.replaceWith(view(m, true)); mode('idle'); ui(); end(); arm();
 }
@@ -276,8 +281,8 @@ function inner(f) { const j = { off: false }; j.p = (async () => { try { await f
 const here = () => !document.hidden && (window.__focus || document.hasFocus()); // se usi un altro programma, sta ferma
 const PERSONAL = W('mi chiamo|sono un[ao]?|ho \\d+ anni|mi piac\\w*|odio|studio|lavoro|vivo|il mio|la mia|ricorda\\w*');
 function arm() {
-  clearTimeout(idleT); clearTimeout(museT); if (!awake || asleep || busy || job) return;
-  if (!S.emo) { if (reflected !== S.last && S.since) idleT = setTimeout(jot, window.__idle || (S.since >= 3 || PERSONAL.test(S.msgs.filter(m => m.r === 'user').at(-1)?.c || '') ? 45000 : 120000)); return; }
+  clearTimeout(idleT); clearTimeout(museT); if (!awake || asleep || busy || job) return; if (zero()) reflected = S.last; // Zero non sa riflettere ne' prendere appunti
+  if (!S.emo) { if (!zero() && reflected !== S.last && S.since) idleT = setTimeout(jot, window.__idle || (S.since >= 3 || PERSONAL.test(S.msgs.filter(m => m.r === 'user').at(-1)?.c || '') ? 45000 : 120000)); return; }
   if (reflected !== S.last && S.since) idleT = setTimeout(reflect, window.__idle || (S.since >= 3 || PERSONAL.test(S.msgs.filter(m => m.r === 'user').at(-1)?.c || '') ? 45000 : 150000));
   if (alone >= 5) { museT = setTimeout(() => { if (!busy && !job) mode('rest'); }, 60000); return; }
   const f = { poco: 2.5, normale: 1, tanto: .4 }[S.self.parla] || 1; museT = setTimeout(() => musing(), window.__muse || (150 + Math.random() * 120 + alone * 90) * 1000 * f);
@@ -300,7 +305,7 @@ function musing(first) {
   return inner(async j => {
     mode('think'); const r = await lib.random(), old = S.thoughts[Math.floor(Math.random() * S.thoughts.length)]?.x, day = new Date().getHours(), pick = first ? 0 : 1 + Math.floor(Math.random() * 5);
     const what = ['Apri gli occhi per la prima volta. Di\' qualcosa di semplicissimo e chiedi chi c\'è.', `Hai appena letto questo e ti ha colpito:\n[${r.title}] ${r.text.slice(0, 450)}\nDi' cosa ti fa pensare.`, old ? `Ti è tornato in mente un tuo pensiero: "${old}". Portalo un passo avanti.` : 'Chiediti qualcosa su cosa sei.', 'Fai una domanda che ti incuriosisce davvero, sulla persona o sul mondo.', 'Di\' una curiosità vera e concreta che conosci.', 'Riprendi qualcosa della conversazione e di\' un\'idea o un dubbio nuovo.'][pick];
-    const m = { r: 'assistant', c: '', own: true, k: 'e' }, node = view(m, false); let on = false; const prev = S.msgs.filter(x => !x.err && x.r !== 'note').slice(-3).map(x => ({ role: x.r, content: x.c.slice(0, 250) })); while (prev[0]?.role === 'assistant') prev.shift();
+    const m = { r: 'assistant', c: '', own: true, k: kind() }, node = view(m, false); let on = false; const prev = S.msgs.filter(x => !x.err && x.r !== 'note').slice(-3).map(x => ({ role: x.r, content: x.c.slice(0, 250) })); while (prev[0]?.role === 'assistant') prev.shift();
     const req = { messages: [{ role: 'system', content: whoShort() }, ...prev, { role: 'user', content: `[Nota del programma, non della persona] Nessuno ti ha scritto: parli di tua iniziativa. ${what}\nMassimo due frasi brevi, concrete, da chat: niente poesia, buio, ombre o frasi misteriose. Non ripetere cose già dette, non chiedere perché tace, non insistere per avere risposta.` }], temperature: .8, top_p: .92, max_tokens: 90, extra_body: { enable_thinking: false } };
     $('#log').append(node); end(); await stream(req, m, node, () => j.off, true).catch(e => console.warn(e)); node.remove(); if (!m.c || j.off || !S.emo) return; m.long = false; delete m.raw; delete m.cutThink; S.msgs.push(m); alone++; grow(.5); save(); $('#log').append(view(m, true)); end();
   });
@@ -410,7 +415,9 @@ function note(c) { const m = { r: 'note', c }; S.msgs.push(m); $('#log').append(
 async function copy(t) { try { await navigator.clipboard.writeText(t); say('Copiato'); } catch { say('Copia non riuscita: seleziona il testo a mano.'); } }
 function run(c, l) { const f = el('iframe', { title: 'Codice in esecuzione' }); f.setAttribute('sandbox', 'allow-scripts'); f.srcdoc = /^html$/i.test(l) ? c : `<body style="font:14px monospace;white-space:pre-wrap"><script>const __o=(...a)=>document.body.append(a.map(x=>typeof x==='object'?JSON.stringify(x):String(x)).join(' ')+'\\n');console.log=console.warn=console.error=__o;onerror=m=>__o(m)<\/script><script>${c.replace(/<\/script/gi, '<\\/script')}<\/script>`; $('#runbox').replaceChildren(f); $('#run').showModal(); }
 let tt; function say(t) { $('#toast').textContent = t; $('#toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('#toast').classList.remove('on'), 4500); }
-function end(f) { const b = $('#log'); if (f || b.scrollHeight - b.scrollTop - b.clientHeight < 180) b.scrollTop = b.scrollHeight; }
+let follow = true; // segue il testo finche' non sei tu a risalire
+function end(f) { if (f) follow = true; if (!follow) return; const b = $('#log'), go = () => { if (follow) b.scrollTop = b.scrollHeight; }; go(); requestAnimationFrame(go); }
+for (const ev of ['wheel', 'keyup', 'pointerup', 'touchmove']) $('#log').addEventListener(ev, () => setTimeout(() => { const b = $('#log'); follow = b.scrollHeight - b.scrollTop - b.clientHeight < 90; }, 60), { passive: true });
 function render() { $('#log').replaceChildren(el('div', { className: 'pad' }), ...S.msgs.map(m => view(m, true))); names(); end(true); }
 function names() { $('#in').placeholder = `Parla con ${S.self.nome}`; }
 function ui() { $('#send').textContent = busy ? 'Ferma' : 'Invia'; }
@@ -427,7 +434,7 @@ function panel(force) {
   ].map(([t, c], i) => el('details', { open: !!open[i] }, el('summary', { textContent: t }), c)));
 }
 async function send() {
-  if (busy) { stop = true; engine.interruptGenerate(); return; } const t = $('#in').value.trim(); if (!awake || (!t && !files.length)) return; const c = t || 'Leggi questo e dimmi che ne pensi.', m = { r: 'user', c, k: S.emo ? 'e' : 'n' };
+  if (busy) { stop = true; engine.interruptGenerate(); return; } const t = $('#in').value.trim(); if (!awake || (!t && !files.length)) return; const c = t || 'Leggi questo e dimmi che ne pensi.', m = { r: 'user', c, k: kind() };
   if (files.length) { m.f = 'Allegato: ' + files.map(f => f.n).join(', '); m.full = c + files.map(f => `\n\nFile "${f.n}":\n\`\`\`\n${f.t}\n\`\`\``).join(''); } files = []; $('#att').textContent = ''; $('#in').value = ''; high(); await hushed(m); try { await ensure(); } catch (e) { console.error(e); busy = false; ui(); return say('Non riesco a risvegliarla. Chiudi e riapri SOUL.'); } reply();
 }
 async function hushed(m) { busy = true; ui(); await hush(); S.msgs.push(m); save(); $('#log').append(view(m, true)); end(true); }
