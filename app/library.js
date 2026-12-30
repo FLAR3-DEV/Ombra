@@ -39,22 +39,22 @@ export async function rebuild() {
 export const putDoc = d => tx('readwrite', s => s.put(d));
 export const dropDocs = ids => tx('readwrite', s => { ids.forEach(i => s.delete(i)); });
 
-export function search(q, maxChars) { // prova il messaggio intero, poi le singole frasi
-  const all = find(q, maxChars); if (all.length) return all;
+export function search(q, maxChars, strict) { // prova il messaggio intero, poi le singole frasi
+  const all = find(q, maxChars, strict); if (all.length || strict) return all;
   const out = []; for (const f of q.split(/[.?!;\n]+/).filter(x => x.trim().length > 8).reverse().slice(0, 4)) for (const r of find(f, maxChars)) if (out.length < 4 && !out.some(o => o.text === r.text) && out.reduce((a, o) => a + o.text.length, 0) + r.text.length <= maxChars) out.push(r);
   return out;
 }
-function find(q, maxChars) {
+function find(q, maxChars, strict) { // strict: nelle chiacchiere cita solo se si parla proprio di quello
   const qt = [...new Set(terms(q))].slice(0, 40); if (!qt.length) return [];
   const N = chunks.length, sc = new Map(), cov = new Map(); let tot = 0;
   for (const t of qt) { const p = post.get(t), df = p ? p.length / 2 : 0, idf = Math.log(1 + (N - df + .5) / (df + .5)); tot += idf; if (!p) continue;
     for (let j = 0; j < p.length; j += 2) { const i = p[j], f = p[j + 1], c = chunks[i]; sc.set(i, (sc.get(i) || 0) + idf * f * 2.2 / (f + 1.2 * (.25 + .75 * c.n / avg)) * (c.T.has(t) ? 1.6 : 1)); cov.set(i, (cov.get(i) || 0) + idf); } }
   const out = []; let used = 0, best = 0; const per = new Map();
-  for (const [i, s] of [...sc].sort((a, b) => b[1] - a[1]).slice(0, 40)) {
-    const c = chunks[i], titleHit = qt.some(t => c.T.has(t));
-    if (cov.get(i) / tot < (titleHit ? .25 : .55)) continue;
+  for (const [i, s] of [...sc].map(([i, s]) => [i, chunks[i].d.subject === 'Memorie' ? s * 1.7 : s]).sort((a, b) => b[1] - a[1]).slice(0, 40)) {
+    const c = chunks[i], titleHit = qt.some(t => c.T.has(t)), mine = c.d.subject === 'Memorie';
+    if (cov.get(i) / tot < (mine ? strict ? .45 : .28 : titleHit ? strict ? .36 : .3 : strict ? 9 : .7)) continue;
     if (!best) best = s; if (s < best * .45 || out.length >= 4) break;
-    if ((per.get(c.d.id) || 0) >= 2 || used + c.text.length > maxChars) continue;
+    if ((per.get(c.d.id) || 0) >= (mine ? 4 : 2) || used + c.text.length > maxChars) continue;
     per.set(c.d.id, (per.get(c.d.id) || 0) + 1); used += c.text.length; out.push({ title: c.d.title, url: c.d.url, text: c.text });
   }
   return out;
@@ -81,4 +81,4 @@ export async function wiki(q, lang, n, max = 120000) { // cerca e legge voci
     await add({ id: `w${lang === 'it' ? '' : lang}:` + p.title, title: p.title, subject: 'Imparato', url: p.canonicalurl || p.fullurl, text: t.replace(/\{\\displaystyle[^\n]*\}/g, '').slice(0, max) }); out.push(p.title); }
   return out;
 }
-export function random() { const d = docs.filter(x => x.text.length > 400), p = d.length ? d : CORE, x = p[Math.floor(Math.random() * p.length)]; return { title: x.title, text: x.text.slice(0, 900) }; }
+export function random() { const d = docs.filter(x => x.text.length > 400 && x.subject !== 'Memorie'), p = d.length ? d : CORE, x = p[Math.floor(Math.random() * p.length)]; return { title: x.title, text: x.text.slice(0, 900) }; }

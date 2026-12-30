@@ -1,7 +1,7 @@
 // Stato di Discord ("Sta ascoltando SOUL": Discord permette solo giocando, ascoltando, guardando o gareggiando). Parla con l'app Discord aperta su questo PC, senza password.
 // Invia solo le righe che riceve da app.js: mai messaggi, ricordi o altro.
 const net = require('net'), path = require('path');
-const IMG = 'https://raw.githubusercontent.com/FLAR3-DEV/ombra/main/discord.png', start = Date.now();
+const IMG = 'https://raw.githubusercontent.com/FLAR3-DEV/ombra/main/icona.png', start = Date.now();
 let sock = null, ready = false, id = '', status = 'spento', want = null, sent = '', last = 0, retry = 0, buf = Buffer.alloc(0), trying = false;
 const pipe = i => process.platform === 'win32' ? `\\\\?\\pipe\\discord-ipc-${i}` : path.join(process.env.XDG_RUNTIME_DIR || '/tmp', `discord-ipc-${i}`);
 const frame = (op, o) => { const b = Buffer.from(JSON.stringify(o)), h = Buffer.alloc(8); h.writeInt32LE(op, 0); h.writeInt32LE(b.length, 4); return Buffer.concat([h, b]); };

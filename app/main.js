@@ -27,6 +27,16 @@ function watch() {
 }
 app.on('will-quit', () => smi?.kill()); process.on('exit', () => smi?.kill());
 ipcMain.handle('stats', e => { if (!own(e)) return; watch(); const m = app.getAppMetrics(); return { cpu: m.reduce((a, x) => a + x.cpu.percentCPUUsage, 0) / os.cpus().length, ram: m.reduce((a, x) => a + (x.memory.privateBytes || x.memory.workingSetSize), 0) / 1048576, gpu }; });
+// Cartella memorie: i file che la persona vuole farle sapere. Resta sul PC, non va su GitHub.
+const fsp = require('fs/promises'), fs = require('fs'), ROOT = path.dirname(fs.realpathSync(__dirname));
+const MEM = process.env.OMBRA_MEM || path.join(fs.existsSync(path.join(ROOT, '.git')) ? ROOT : path.dirname(process.execPath), 'memorie');
+const HELP = 'Metti qui i file che SOUL deve conoscere: testo, PDF, Word, PowerPoint, codice.\r\nPuoi usare sottocartelle. Li legge da sola entro mezzo minuto.\r\nQuesti file restano sul tuo PC.\r\n';
+const memReady = fsp.mkdir(MEM, { recursive: true }).then(() => fsp.writeFile(path.join(MEM, 'LEGGIMI.txt'), HELP, { flag: 'wx' })).catch(() => {});
+const TYPES = /\.(txt|md|csv|tsv|json|xml|yaml|yml|ini|log|html?|pdf|docx|pptx|odt|odp|cpp|c|h|hpp|cs|py|js|ts|lua|java|rs|usf|ush|sql|srt|tex)$/i;
+ipcMain.handle('memList', async e => { if (!own(e)) return []; await memReady; const out = [];
+  const walk = async (d, n) => { for (const x of await fsp.readdir(d, { withFileTypes: true }).catch(() => [])) { if (out.length >= 800 || x.name.startsWith('.') || x.name.startsWith('~$')) continue; const p = path.join(d, x.name); if (x.isDirectory() && n < 5) await walk(p, n + 1); else if (x.isFile() && !(d === MEM && x.name === 'LEGGIMI.txt')) { const s = await fsp.stat(p).catch(() => null); if (s) out.push({ rel: path.relative(MEM, p).split(path.sep).join('/'), sig: `${s.size}-${Math.round(s.mtimeMs)}`, size: s.size, ok: TYPES.test(x.name) }); } } }; await walk(MEM, 0); return out; });
+ipcMain.handle('memRead', async (e, rel) => { if (!own(e)) return; const base = await fsp.realpath(MEM), p = await fsp.realpath(path.join(base, String(rel))); if (!p.startsWith(base + path.sep)) throw new Error('fuori dalla cartella'); if ((await fsp.stat(p)).size > 6e7) throw new Error('troppo grande, massimo 60 MB'); return new Uint8Array(await fsp.readFile(p)); });
+ipcMain.handle('memOpen', async e => { if (own(e)) { await memReady; return shell.openPath(MEM); } });
 const discord = require('./discord.js');
 ipcMain.handle('discord', (e, o) => own(e) ? discord.update(o) : undefined); app.on('will-quit', () => discord.stop());
 ipcMain.handle('card', () => new Promise(ok => execFile('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader'], { timeout: 4000, windowsHide: true }, (er, out) => ok(er ? '' : out.trim().split('\n')[0]))));

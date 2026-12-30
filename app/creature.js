@@ -11,7 +11,7 @@ export const WARDROBE = [
   { k: 'grandi', name: 'Misura occhi', v: ['piccoli', 'normali', 'grandi'], def: 'normali' },
   { k: 'colore', name: 'Colore occhi', v: P, def: 'bianco' },
   { k: 'bocca', name: 'Bocca', v: ['nessuna', 'sorriso', 'denti', 'cucita'], def: 'nessuna' },
-  { k: 'corna', name: 'Corna', v: ['nessuna', 'cervo', 'ariete', 'dritte'], def: 'cervo' },
+  { k: 'corna', name: 'Corna', v: ['nessuna', 'cervo', 'ariete', 'dritte'], def: 'nessuna' },
   { k: 'testa', name: 'In testa', v: ['niente', 'cilindro', 'strega', 'corona', 'orecchie', 'aureola'], def: 'niente' },
   { k: 'addosso', name: 'Addosso', v: ['niente', 'mantello', 'ali', 'sciarpa', 'collana'], def: 'niente' },
   { k: 'fili', name: 'Capelli', v: ['nessuno', 'normali', 'lunghi'], def: 'normali' },
@@ -22,10 +22,10 @@ const poly = (p, x, y) => { let d = 1e9, c = false; for (let i = 0, j = p.length
 const mirror = p => p.map(([x, y]) => [-x, y]);
 export function creature(cv) {
   const g = cv.getContext('2d'), st = { mode: 'sleep', wake: 0, mood: 'serena', grow: 0, emo: true, look: Object.fromEntries(WARDROBE.map(w => [w.k, w.def])), mx: 0, my: 0 }; let W, H, last = 0, gr = 0, lid = 0, bl = 0, pulse = 0, lx = 0, ly = 0;
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, SET = '.:-=+/\\|il18o8';
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, SET = '.:-=+/\\|il1730258946o';
   let wall = '255,241,234', wallName = 'bianco', CW = 8, CH = 13, Z = 1; const NA = 12, atlas = document.createElement('canvas'); let cells = [], turn = 0;
   const bake = () => { atlas.width = SET.length * CW; atlas.height = NA * CH; const a = atlas.getContext('2d'); a.font = `600 ${12 * Z}px Plex,monospace`; a.textBaseline = 'top'; for (let k = 0; k < NA; k++) { a.fillStyle = `rgba(${wall},${(k + 1) / NA * .62})`; for (let i = 0; i < SET.length; i++) a.fillText(SET[i], i * CW, k * CH); } };
-  const size = () => { W = cv.width = cv.clientWidth; H = cv.height = cv.clientHeight; Z = Math.max(1, Math.round(H / 570 * 4) / 4); CW = Math.round(8 * Z); CH = Math.round(13 * Z); bake(); cells = []; turn = 0; for (let y = 0; y < H; y += CH) for (let x = (W / 2) % CW; x < W; x += CW) cells.push([x, y, 1]); }; document.fonts?.ready.then(bake); size(); addEventListener('resize', size);
+  const size = () => { W = cv.width = cv.clientWidth; H = cv.height = cv.clientHeight; cells = []; turn = 0; for (let y = 0; y < H; y += CH) for (let x = (W / 2) % CW; x < W; x += CW) cells.push([x, y, 1]); }; document.fonts?.ready.then(bake); bake(); size(); addEventListener('resize', size);
   addEventListener('pointermove', e => { st.mx = e.clientX / innerWidth * 2 - 1; st.my = e.clientY / innerHeight * 2 - 1; });
   function frame(t) {
     const live = st.mode === 'think' || st.mode === 'talk', every = !document.hasFocus() ? 1000 : calm ? 400 : live ? 85 : st.mode === 'rest' ? 500 : 140;
@@ -53,14 +53,14 @@ export function creature(cv) {
       for (const p of cut) d = Math.min(d, poly(p, x - sway, y)); return hornSet.length ? Math.min(d, horn(x, y)) : d; };
     g.clearRect(0, 0, W, H); const want = st.mode === 'think' ? 1 : st.mode === 'talk' ? .7 : 0; pulse += (want - pulse) * .12;
     const tick = Math.floor(s * (3 + pulse * 7)), lit = .35 + st.wake * .65;
-    const fresh = turn++ % 5 === 0, put = (c, x, y, k) => g.drawImage(atlas, SET.indexOf(c) * CW, k * CH, CW, CH, x, y, CW, CH);
+    const part = turn++ % 6, first = turn <= 1; let idx = 0; const put = (c, x, y, k) => g.drawImage(atlas, SET.indexOf(c) * CW, k * CH, CW, CH, x, y, CW, CH);
     for (const q of cells) {
-      const [x, y] = q; if (fresh) q[2] = body((x + CW / 2 - cx) / U, (y + CH / 2 - by) / U); const d = q[2];
+      const [x, y] = q; if (first || idx++ % 6 === part) q[2] = body((x + CW / 2 - cx) / U, (y + CH / 2 - by) / U); const d = q[2];
       if (d < 0) { if (d > -.012 && rnd(x + tick, y) > .8) put(SET[Math.floor(rnd(y, x + tick) * SET.length)], x, y, 4); continue; }
-      const far = Math.exp(-d * 11); if (far < .04 && pulse < .05) continue;
+      const far = Math.exp(-d * 9); if (far < .04 && pulse < .05) continue;
       const wave = pulse * .3 * Math.max(0, Math.sin(d * 30 - s * 7)), side = Math.max(0, 1 - Math.pow(Math.abs(x + 4 - cx) / (W * .47), 3)), top = Math.min(1, y / (H * .1)); let v = (far * .85 + wave * Math.exp(-d * 5)) * side * top * lit;
       v *= .55 + rnd(x * 3, y * 7 + Math.floor(tick / 3 + rnd(x, y) * 9)) * .7; if (v < .06) continue;
-      put(v > .42 ? (rnd(x, y + tick) > .93 ? '8' : 'l') : SET[Math.min(SET.length - 1, Math.floor(v * 22 + rnd(x, y) * 4))], x, y, Math.min(NA - 1, Math.floor(Math.min(1, v * 1.21) * NA)));
+      put(v > .4 ? (rnd(x, y + Math.floor(tick / 2)) > .6 ? SET[10 + Math.floor(rnd(y, x + Math.floor(tick / 2)) * 10)] : 'l') : SET[Math.min(SET.length - 1, Math.floor(v * 24 + rnd(x, y) * 6))], x, y, Math.min(NA - 1, Math.floor(Math.min(1, v * 1.21) * NA)));
     }
     // le corna si ritagliano nette nel muro di caratteri
     if (hornSet.length) { g.strokeStyle = g.fillStyle = '#000'; for (const e of [-1, 1]) hornSet.forEach(([a, b, c, f], k) => { if (e < 0) { c += (rnd(k, 5) - .5) * .06; f += (rnd(k, 9) - .5) * .08; }

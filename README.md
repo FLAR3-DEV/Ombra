@@ -10,6 +10,10 @@ La cartella `app` contiene tutto il codice modificabile; sul PC sta in `Ombra\re
 
 Doppio clic su `AVVIA OMBRA.bat`. La prima volta mette il programma nella cartella `programma`, che non va su GitHub. Usa direttamente i file di `app`: modifichi, riavvii e vedi il risultato.
 
+## Memorie
+
+I file messi nella cartella `memorie` (testo, PDF, Word, PowerPoint, codice) vengono letti e usati per rispondere. La cartella resta sul PC: è esclusa da GitHub.
+
 ## Aggiornamenti
 
 Avviata da qui, Ombra si aggiorna con git prima di aprirsi. Se invece è installata altrove:
@@ -37,7 +41,8 @@ Chi può scrivere in questo progetto può cambiare il programma sul PC: proteggi
 | Conoscenze di base | `core.js` | una riga per scheda: `Titolo\|Testo` |
 | Voci di Wikipedia da leggere | `library.js` | `PACKS` |
 | Finestra, file, accesso a Internet | `main.js`, `preload.js` | |
-| Stato di Discord | `discord.js` (icona: `discord.png`) | `presence()` in `app.js` |
+| Stato di Discord | `discord.js` (icona: `icona.png`) | `presence()` in `app.js` |
+| Lettura dei file di `memorie` | `lettore.js` (compilato), `archivio.js` | `memories()` in `app.js` |
 | Avvio e aggiornamenti | `boot.js` | |
 | Conti esatti, ricerca automatica, controllo del codice | `app.js` | `calc`, `prepare`, `check` |
 | Processi separati per modello e biblioteca | `mente.js`, `archivio.js`, `lib.js` | |
