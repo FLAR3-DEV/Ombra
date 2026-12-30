@@ -1,4 +1,6 @@
-# Ombra
+# Soul
+
+Prima si chiamava Ombra: cartelle e programma tengono il vecchio nome per non perdere ricordi e modello.
 
 Una IA locale con l'aspetto di una creatura d'ombra. Gira sulla scheda grafica del PC.
 

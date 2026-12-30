@@ -1,10 +1,10 @@
-// Avvio di Ombra. Prende da GitHub i file cambiati, poi apre il programma.
+// Avvio di Soul. Prende da GitHub i file cambiati, poi apre il programma.
 // Se una versione nuova non parte, rimette quella di prima. Questo file non si aggiorna da solo.
 const { app, BrowserWindow, ipcMain, net } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const REPO = 'FLAR3-DEV/ombra';
-app.setName('Ombra'); app.commandLine.appendSwitch('force_high_performance_gpu');
+app.setName('Ombra'); /* non cambiare: decide la cartella di ricordi e modello */ app.commandLine.appendSwitch('force_high_performance_gpu');
 if (process.env.OMBRA_DATA) app.setPath('userData', process.env.OMBRA_DATA);
 const test = !app.isPackaged && process.env.OMBRA_TEST, API = test || 'https://api.github.com', RAW = test || 'https://raw.githubusercontent.com';
 const data = f => path.join(app.getPath('userData'), f), here = f => path.join(__dirname, f), old = f => path.join(data('versione-prima'), f);
@@ -41,7 +41,7 @@ async function update() {
   }
   if (!todo.length) { S.sha = c.sha; save(); return; }
   const w = new BrowserWindow({ width: 420, height: 130, frame: false, resizable: false, backgroundColor: '#000000' });
-  w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<body style="background:#000;color:#fff1ea;font:16px monospace;display:grid;place-items:center;border:2px solid #fff1ea;margin:0;height:100vh;box-sizing:border-box">Ombra si aggiorna'));
+  w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<body style="background:#000;color:#fff1ea;font:16px monospace;display:grid;place-items:center;border:2px solid #fff1ea;margin:0;height:100vh;box-sizing:border-box">SOUL si aggiorna'));
   try {
     const files = [];
     for (const [f, sha] of todo) {
