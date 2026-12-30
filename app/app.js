@@ -187,8 +187,9 @@ async function reply() {
   } catch (e) { console.error(e); }
   work(''); const m = { r: 'assistant', c: '', k: kind() }; let lvl = extra || zero() ? 0 : level(u); extra ||= facts; const node = view(m, false); node.classList.add('live'); $('#log').append(node); end(true);
   if (nosource && !stop) m.c = `Non lo so. Su "${nosource}" non ho trovato niente: né nelle memorie, né in biblioteca, né su Wikipedia, e non voglio inventare. Se vuoi che lo sappia, scrivimelo oppure metti un file nelle memorie.`; // nessuna fonte: non si interpella nemmeno il modello
+  if (zero()) { const e = /\d+(?:[.,]\d+)?(?:\s*[-+*x×:\/]\s*\d+(?:[.,]\d+)?)+/i.exec(u.c)?.[0], v = e ? calc(e.replace(/x/gi, '*')) : null; if (v !== null) m.c = `Fa ${String(v).replace('.', ',')}.`; } // i conti li fa la calcolatrice
   let saved = false, crash = '';
-  for (let go = 0; go < 3 && !stop && !nosource; go++) {
+  for (let go = 0; go < 3 && !stop && !nosource && !m.c; go++) {
     const { req, src, cut, next } = await build(u, lvl, extra, UNDO.test(u.c) || chat(u) || (wants(u.c) && !LEARN.test(u.c))); if (cut) say('Il testo è lungo: ne ha letto solo l\'inizio.'); m.src = src; mode('think');
     try { let sp = await stream(req, m, node, () => stop, false, lvl);
       if (m.cutThink && !stop) { // ha ragionato abbastanza: ora risponde, partendo da cio' che ha gia' capito

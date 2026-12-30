@@ -55,6 +55,10 @@ Da non toccare: `vendor.js` (motore IA già compilato), `p4.woff2`, `p6.woff2` (
 
 In `core.js` non usare il carattere accento grave, la barra rovesciata o il simbolo del dollaro seguito da una graffa: romperebbero il file.
 
+## SOUL Zero
+
+Una mente piccola fatta interamente da zero, senza modelli di altri. Vedi `zero/LEGGIMI.md`. Si sceglie in Impostazioni, Mente.
+
 ## Il modello
 
 Usa Qwen3.5 in formato MLC, tramite WebLLM. I pesi non sono qui: Ombra li scarica al primo avvio da Hugging Face e li conserva in `%APPDATA%\Ombra`.

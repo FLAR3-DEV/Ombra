@@ -1,2 +1,6 @@
 programma/
 memorie/
+zero/*.json
+zero/*.npz
+zero/*.pkl
+zero/__pycache__/
